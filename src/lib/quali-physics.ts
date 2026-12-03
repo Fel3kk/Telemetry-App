@@ -1,7 +1,7 @@
 import { pointOnLine, type Point, type ReplayDriver } from "./quali-simulation";
 import { smoothRacingLine } from "./line-smooth";
 
-export const PROFILE_VERSION = 5;
+export const PROFILE_VERSION = 6;
 const G = 9.80665;
 const COUNT = 120;
 const MAX_CORNER_SPEED = 290 / 3.6;
@@ -132,7 +132,10 @@ export function solveSpeedProfile(
       straightRun = 0;
     }
   }
-  const topSpeed = (315 + 30 * clamp(longestStraight / 1000, 0, 1)) / 3.6;
+  // Session peaks constrain the estimate; they do not measure speed at each corner.
+  const recorded = driver.topSpeedKmph;
+  const topSpeed = (typeof recorded === "number" && Number.isFinite(recorded) && recorded >= 100 && recorded <= 420
+    ? recorded : 315 + 30 * clamp(longestStraight / 1000, 0, 1)) / 3.6;
   const caps = radii.map((radius) => cornerSpeedCap(radius, topSpeed));
   const buildSpeeds = (cornerFactor: number) => {
     const velocity = caps.map((cap, i) =>
@@ -283,7 +286,7 @@ export function simulationFingerprint(
   const text = JSON.stringify([
     PROFILE_VERSION,
     line,
-    drivers.map((d) => [d.name, d.lap, d.sectors]),
+    drivers.map((d) => [d.name, d.lap, d.sectors, d.topSpeedKmph, d.speedSource]),
   ]);
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);

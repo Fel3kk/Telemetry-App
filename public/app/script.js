@@ -1581,6 +1581,23 @@ function buildDriverLapHistory(driver, stints, redFlagPeriods) {
   return { starting_fuel: startingFuel, lap_history: lapHistory };
 }
 
+// Keep speed provenance with each result; a trap reading is not a full-lap peak.
+function qualifyingTopSpeed(entry, speedTraps) {
+  const valid = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 100 && n <= 420 ? n : null;
+  };
+  const telemetry = valid(entry.top_speed_kmph ?? entry["top-speed-kmph"]);
+  if (telemetry !== null) return { top_speed_kmph: telemetry, speed_source: entry.speed_source === "speed-trap" ? "speed-trap" : "telemetry" };
+  const name = String(entry["driver-name"] || entry.name || entry.driver_name || "").trim().toUpperCase();
+  const matching = (Array.isArray(speedTraps) ? speedTraps : []).filter((record) => {
+    const other = String(record.name || record["driver-name"] || "").trim().toUpperCase();
+    return name && other && (name === other || ((!name.includes(" ") || !other.includes(" ")) && name.split(/\s+/).at(-1) === other.split(/\s+/).at(-1)));
+  });
+  const speeds = matching.map((r) => valid(r["speed-trap-record-kmph"] ?? r.speed ?? r.top_speed_kmph)).filter((v) => v !== null);
+  return speeds.length ? { top_speed_kmph: Math.max(...speeds), speed_source: "speed-trap" } : {};
+}
+
 function processTelemetryData(data) {
   // Already-processed summaries (get_data.py, the templates, or result-only
   // files with just a classification). A single object is accepted too.
@@ -1598,6 +1615,7 @@ function processTelemetryData(data) {
   let created_at = null;
   let tyre_stints_v2 = [];
   let classification_data = [];
+  let speed_traps_data = [];
 
   const dataList = Array.isArray(data) ? data : [data];
 
@@ -1612,6 +1630,7 @@ function processTelemetryData(data) {
       if (!classification_data || classification_data.length === 0) {
         classification_data = entry["classification-data"] || [];
       }
+      if (!speed_traps_data.length) speed_traps_data = entry["speed-trap-records"] || [];
       const timestamp_str = entry["debug"]?.["timestamp"];
       if (timestamp_str) {
         created_at = parseTimestamp(timestamp_str);
@@ -1691,6 +1710,7 @@ function processTelemetryData(data) {
                     e["q3-time"] ||
                     "",
                   ...bestLapSectors(e),
+                  ...qualifyingTopSpeed(e, speed_traps_data),
                 }))
               : Array.isArray(tyre_stints_v2)
                 ? tyre_stints_v2.map((e) => ({
@@ -1707,6 +1727,7 @@ function processTelemetryData(data) {
                     q1: e["q1-time"] || e["q1_time"] || "",
                     q2: e["q2-time"] || e["q2_time"] || "",
                     q3: e["q3-time"] || e["q3_time"] || "",
+                    ...qualifyingTopSpeed(e, speed_traps_data),
                   }))
                 : [],
           lap_history: [],

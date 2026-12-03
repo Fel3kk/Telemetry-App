@@ -1,5 +1,7 @@
-export type QualiResult = { name: string; position: number | string; best_lap?: string; q1?: string; q2?: string; q3?: string; s1?: string; s2?: string; s3?: string };
-export type ReplayDriver = { name: string; position: number; lap: number; sectors?: [number, number, number] };
+import { driverMatches } from "./driver-identity";
+
+export type QualiResult = { name: string; position: number | string; best_lap?: string; q1?: string; q2?: string; q3?: string; s1?: string; s2?: string; s3?: string; top_speed_kmph?: number; speed_source?: "telemetry" | "speed-trap" };
+export type ReplayDriver = { name: string; position: number; lap: number; sectors?: [number, number, number]; topSpeedKmph?: number; speedSource?: "telemetry" | "speed-trap" };
 export type Point = { x: number; y: number };
 
 export function seconds(value: string | undefined): number | null {
@@ -20,9 +22,11 @@ function sectorsFor(r: QualiResult, lap: number): [number, number, number] | und
 export function replayPair(results: QualiResult[], playerName: string): { player: ReplayDriver; rival: ReplayDriver } | null {
   const rows: ReplayDriver[] = results.map((r): ReplayDriver => {
     const lap = seconds(r.best_lap || r.q3 || r.q2 || r.q1);
-    return { name: r.name, position: Number(r.position), lap: lap ?? 0, sectors: lap ? sectorsFor(r, lap) : undefined };
+    const validSpeed = typeof r.top_speed_kmph === "number" && Number.isFinite(r.top_speed_kmph) && r.top_speed_kmph >= 100 && r.top_speed_kmph <= 420;
+    return { name: r.name, position: Number(r.position), lap: lap ?? 0, sectors: lap ? sectorsFor(r, lap) : undefined,
+      ...(validSpeed ? { topSpeedKmph: r.top_speed_kmph, speedSource: r.speed_source === "speed-trap" ? "speed-trap" as const : "telemetry" as const } : {}) };
   }).filter((r: ReplayDriver) => !!r.name && r.lap >= 30 && r.lap <= 200 && r.position > 0);
-  const player = rows.find((r) => r.name.trim().toLowerCase() === playerName.trim().toLowerCase());
+  const player = rows.find((r) => driverMatches(r.name, playerName));
   if (!player) return null;
   const rival = rows.find((r) => r.position === (player.position === 1 ? 2 : 1));
   return rival && rival.name !== player.name ? { player, rival } : null;
