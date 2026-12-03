@@ -3,6 +3,14 @@ import { maskFromPixels, smoothOnTrack } from "./line-smooth";
 import { smoothRacingLine } from "./line-smooth";
 
 describe("smoothRacingLine", () => {
+  it("uses the same periodic smoothing at the seam as elsewhere", () => {
+    const pts = Array.from({ length: 40 }, (_, i) => ({ x: 0.5 + 0.3 * Math.cos(i * Math.PI / 20), y: 0.5 + 0.3 * Math.sin(i * Math.PI / 20) }));
+    const out = smoothRacingLine(pts, 2, false);
+    const shifted = smoothRacingLine([...pts.slice(10), ...pts.slice(0, 10)], 2, false);
+    expect(out[0]?.x).toBeCloseTo(shifted[30]?.x ?? 0, 10);
+    expect(out[0]?.y).toBeCloseTo(shifted[30]?.y ?? 0, 10);
+    expect(out[0]?.x).toBeLessThan(pts[0]?.x ?? 0);
+  });
   it("keeps point count and start point", () => {
     const pts = Array.from({ length: 20 }, (_, i) => ({ x: i % 2 ? 0.6 : 0.4, y: i / 20 }));
     const out = smoothRacingLine(pts);

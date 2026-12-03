@@ -516,6 +516,19 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
             <Thermometer />
             Speed map
           </Button>
+          {speedMap && speedRange && (
+            <div className="space-y-1" aria-label="Estimated speed legend">
+              <div className="flex justify-between text-[11px] text-muted-foreground">
+                <span>Estimated speed</span><span>km/h</span>
+              </div>
+              <div className="quali-speed-legend h-2 w-full rounded-sm" />
+              <div className="flex justify-between font-mono text-xs tabular-nums">
+                <span>{Math.round(speedRange.min)}</span>
+                <span>{Math.round((speedRange.min + speedRange.max) / 2)}</span>
+                <span>{Math.round(speedRange.max)}</span>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2 border-y border-border py-3">
             {dots.map((d) => (

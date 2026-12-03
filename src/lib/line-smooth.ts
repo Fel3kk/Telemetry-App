@@ -1,7 +1,7 @@
 import type { Point } from "@/lib/quali-simulation";
 
 /** Smooths a closed racing line with a few Gaussian passes; keeps point count and start/finish point. */
-export function smoothRacingLine(points: Point[], passes = 3): Point[] {
+export function smoothRacingLine(points: Point[], passes = 3, preserveStart = true): Point[] {
   const n = points.length;
   if (n < 5) return points.map((p) => ({ ...p }));
   const w = [1, 4, 6, 4, 1];
@@ -16,7 +16,9 @@ export function smoothRacingLine(points: Point[], passes = 3): Point[] {
       return { ...cur[i], x: x / 16, y: y / 16 };
     });
   }
-  cur[0] = { ...points[0] };
+  // Curvature analysis uses a periodic curve without resetting just one point.
+  // Owner editing keeps its existing calibrated start point by default.
+  if (preserveStart) cur[0] = { ...points[0] };
   return cur;
 }
 

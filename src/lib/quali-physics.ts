@@ -1,15 +1,18 @@
 import { pointOnLine, type Point, type ReplayDriver } from "./quali-simulation";
+import { smoothRacingLine } from "./line-smooth";
 
-export const PROFILE_VERSION = 4;
+export const PROFILE_VERSION = 5;
 const G = 9.80665;
 const COUNT = 120;
 const MAX_CORNER_SPEED = 290 / 3.6;
 const MIN_CORNER_SPEED = 65 / 3.6;
 const SPEED_MAP_STOPS = [
-  { at: 0, lightness: 0.64, chroma: 0.24, hue: 27 },
-  { at: 0.2, lightness: 0.84, chroma: 0.2, hue: 95 },
-  { at: 0.42, lightness: 0.72, chroma: 0.23, hue: 145 },
-  { at: 1, lightness: 0.72, chroma: 0.23, hue: 145 },
+  { at: 0, token: "speed-map-slow" },
+  { at: 0.2, token: "speed-map-low" },
+  { at: 0.45, token: "speed-map-medium" },
+  { at: 0.7, token: "speed-map-fast" },
+  { at: 0.9, token: "speed-map-high" },
+  { at: 1, token: "speed-map-top" },
 ];
 export type SpeedProfile = {
   version: number;
@@ -52,6 +55,37 @@ const LENGTHS: Record<string, number> = {
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 
+/** Analyze a derived curve only; never rewrite the shared calibrated line. */
+export function estimateCornerRadii(line: Point[], distance: number): number[] {
+  const denseCount = Math.max(600, Math.ceil(distance / 6));
+  const dense = smoothRacingLine(
+    Array.from({ length: denseCount }, (_, i) => pointOnLine(line, i / denseCount)),
+    2,
+    false,
+  ).map((p) => ({ x: p.x, y: p.y * 608 / 1080 }));
+  const perimeter = dense.reduce((total, p, i) => {
+    const next = dense[(i + 1) % denseCount];
+    return total + Math.hypot(p.x - next.x, p.y - next.y);
+  }, 0);
+  if (perimeter < 1e-6) throw new Error("The racing line has no usable length.");
+  const scale = distance / perimeter;
+  return Array.from({ length: COUNT }, (_, i) => {
+    const center = Math.round(i * denseCount / COUNT) % denseCount;
+    const b = dense[center];
+    const estimates = [20, 40, 60].map((window) => {
+      const offset = Math.max(1, Math.round(window / (distance / denseCount)));
+      const a = dense[(center + denseCount - offset) % denseCount];
+      const c = dense[(center + offset) % denseCount];
+      const ab = Math.hypot(b.x - a.x, b.y - a.y);
+      const bc = Math.hypot(c.x - b.x, c.y - b.y);
+      const ac = Math.hypot(c.x - a.x, c.y - a.y);
+      const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+      return cross > 1e-10 ? (ab * bc * ac / (2 * cross)) * scale : 1e6;
+    }).sort((a, b) => a - b);
+    return estimates[1];
+  });
+}
+
 /** Converts geometric bend severity into an estimate of the safe corner speed. */
 export function cornerSpeedCap(radius: number, topSpeed: number): number {
   if (!Number.isFinite(radius) || radius <= 0 || radius > 1200) return topSpeed;
@@ -87,23 +121,7 @@ export function solveSpeedProfile(
   const distance = LENGTHS[track.replace(/_reverse$/, "")] ?? (driver.lap * 210) / 3.6;
   const scale = distance / perimeter;
   const lengths = rawLengths.map((n) => n * scale);
-  const radii = metric.map((b, i) => {
-    const estimates: number[] = [];
-    for (const offset of [5, 10, 15]) {
-      const a = metric[(i + COUNT - offset) % COUNT];
-      const c = metric[(i + offset) % COUNT];
-      const ab = Math.hypot(b.x - a.x, b.y - a.y);
-      const bc = Math.hypot(c.x - b.x, c.y - b.y);
-      const ac = Math.hypot(c.x - a.x, c.y - a.y);
-      const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-      if (cross > 1e-10 && ab > 1e-6 && bc > 1e-6 && ac > 1e-6) {
-        estimates.push(((ab * bc * ac) / (2 * cross)) * scale);
-      }
-    }
-    if (estimates.length === 0) return 1e6;
-    estimates.sort((a, b) => a - b);
-    return estimates[Math.floor(estimates.length / 2)];
-  });
+  const radii = estimateCornerRadii(line, distance);
   let longestStraight = 0;
   let straightRun = 0;
   for (let i = 0; i < COUNT * 2; i++) {
@@ -121,7 +139,8 @@ export function solveSpeedProfile(
       radii[i] > 1200 ? topSpeed : clamp(cap * cornerFactor, MIN_CORNER_SPEED, topSpeed),
     );
     // The closed-loop envelope carries braking and acceleration smoothly over the start/finish.
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < COUNT; pass++) {
+      const previous = [...velocity];
       for (let i = COUNT - 1; i >= 0; i--) {
         const next = (i + 1) % COUNT;
         const braking = G * (2.8 + 3.2 * clamp(velocity[next] / (345 / 3.6), 0, 1));
@@ -132,12 +151,14 @@ export function solveSpeedProfile(
       }
       for (let i = 0; i < COUNT; i++) {
         const next = (i + 1) % COUNT;
-        const acceleration = G * Math.max(0.45, 1.35 * (1 - velocity[i] / (345 / 3.6)));
+        // Slower official laps may include gentler exits, not just slower apexes.
+        const acceleration = G * Math.max(0.45, 1.35 * (1 - velocity[i] / (345 / 3.6))) * clamp(cornerFactor, 0.15, 1);
         velocity[next] = Math.min(
           velocity[next],
           Math.sqrt(velocity[i] ** 2 + 2 * acceleration * lengths[i]),
         );
       }
+      if (velocity.every((v, i) => Math.abs(v - previous[i]) < 1e-6)) break;
     }
     return velocity;
   };
@@ -180,7 +201,7 @@ export function solveSpeedProfile(
     .sort((a, b) => a.cap - b.cap);
   const corners: number[] = [];
   for (const { i } of candidates) {
-    if (corners.every((j) => Math.min(Math.abs(i - j), COUNT - Math.abs(i - j)) >= 8))
+    if (corners.every((j) => Math.min(Math.abs(i - j), COUNT - Math.abs(i - j)) >= 3))
       corners.push(i);
   }
   return {
@@ -250,10 +271,7 @@ export function relativeSpeedMapColor(speed: number, min: number, max: number): 
   const lower = SPEED_MAP_STOPS[Math.max(0, upperIndex - 1)];
   const progress =
     upper.at === lower.at ? 1 : (relativeSpeed - lower.at) / (upper.at - lower.at);
-  const lightness = lower.lightness + (upper.lightness - lower.lightness) * progress;
-  const chroma = lower.chroma + (upper.chroma - lower.chroma) * progress;
-  const hue = lower.hue + (upper.hue - lower.hue) * progress;
-  return `oklch(${lightness.toFixed(3)} ${chroma.toFixed(3)} ${hue.toFixed(1)})`;
+  return `color-mix(in oklch, var(--${lower.token}) ${((1 - progress) * 100).toFixed(2)}%, var(--${upper.token}))`;
 }
 
 export function simulationFingerprint(

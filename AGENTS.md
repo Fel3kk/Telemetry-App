@@ -16,3 +16,4 @@
 - ERS touch input uses SVG coordinate transforms and rejects scrolling gestures; zoom scrolls the map rather than changing calibrated points.
 - Account track saves read back the owner-scoped row before confirming success, so a failed write cannot appear synced.
 - Solve qualifying speed estimates in pure physics helpers and cache versioned profiles by track, session, geometry and both drivers' official timings; this keeps scrubbing deterministic and avoids regenerating unchanged simulations.
+- Analyze qualifying curvature on a periodic, meter-windowed derived curve without changing the published line; use sector constraints only with calibrated sector locations, never equal-distance thirds, to avoid inventing corner timing.

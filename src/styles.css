@@ -68,6 +68,13 @@
 }
 
 :root {
+  --speed-map-slow: oklch(0.64 0.24 27);
+  --speed-map-low: oklch(0.76 0.18 55);
+  --speed-map-medium: oklch(0.86 0.17 95);
+  --speed-map-fast: oklch(0.74 0.2 145);
+  --speed-map-high: oklch(0.81 0.14 195);
+  --speed-map-top: oklch(0.65 0.19 275);
+  --speed-map-gradient: linear-gradient(to right, var(--speed-map-slow) 0%, var(--speed-map-low) 20%, var(--speed-map-medium) 45%, var(--speed-map-fast) 70%, var(--speed-map-high) 90%, var(--speed-map-top) 100%);
   --speed-braking: oklch(0.65 0.23 28);
   --speed-apex: oklch(0.86 0.17 90);
   --speed-straight: oklch(0.76 0.19 150);
@@ -213,6 +220,10 @@
   transform-box: fill-box;
   transform-origin: center;
   animation: quali-car-pulse 1.2s ease-out infinite;
+}
+
+.quali-speed-legend {
+  background: var(--speed-map-gradient);
 }
 
 @keyframes quali-car-pulse {

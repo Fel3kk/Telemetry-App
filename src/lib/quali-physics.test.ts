@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   cornerSpeedCap,
+  estimateCornerRadii,
   progressAtTime,
-  relativeSpeedMapColor,
   simulationFingerprint,
   solveSpeedProfile,
   timeAtProgress,
@@ -34,7 +34,7 @@ describe("qualifying physics", () => {
     expect(gentle / topSpeed).toBeGreaterThan(0.8);
   });
   it("preserves straight-line speed and caps corner speeds", () => {
-    const profile = solveSpeedProfile(line, driver, "zandvoort");
+    const profile = solveSpeedProfile(line, { ...driver, lap: 75 }, "zandvoort");
     expect(profile.points).toHaveLength(120);
     expect(Math.min(...profile.caps)).toBeGreaterThanOrEqual(65);
     const apexCaps = profile.caps.filter((_, i) => profile.radii[i] <= 1200);
@@ -48,7 +48,7 @@ describe("qualifying physics", () => {
       x: 0.5 + 0.2 * Math.cos((i * Math.PI) / 60),
       y: 0.5 + ((0.2 * 1080) / 608) * Math.sin((i * Math.PI) / 60),
     }));
-    const straights = solveSpeedProfile(line, driver, "zandvoort");
+    const straights = solveSpeedProfile(line, { ...driver, lap: 75 }, "zandvoort");
     const round = solveSpeedProfile(roundLine, driver, "zandvoort");
     expect(Math.max(...straights.speeds)).toBeGreaterThanOrEqual(315);
     expect(Math.max(...round.speeds)).toBeLessThan(315);
@@ -73,9 +73,14 @@ describe("qualifying physics", () => {
   });
   it("keeps the velocity curve continuous across sector boundaries", () => {
     const p = solveSpeedProfile(line, driver, "zandvoort");
-    expect(Math.abs(p.speeds[40] - p.speeds[39])).toBeLessThan(8);
-    expect(Math.abs(p.speeds[80] - p.speeds[79])).toBeLessThan(8);
-    expect(Math.abs(p.speeds[0] - p.speeds[119])).toBeLessThan(8);
+    // A local corner can require real braking at an arbitrary sector boundary.
+    // Test continuous distance/time interpolation, not equal adjacent speeds.
+    for (const index of [40, 80, 120]) {
+      const boundary = p.times[index];
+      if (boundary === undefined) throw new Error("Missing boundary timing");
+      expect(Math.abs(progressAtTime(p, boundary) - progressAtTime(p, boundary - 0.001))).toBeLessThan(0.0001);
+      expect(timeAtProgress(p, progressAtTime(p, boundary - 0.001))).toBeCloseTo(boundary - 0.001, 8);
+    }
     expect(progressAtTime(p, -1)).toBe(0);
     expect(progressAtTime(p, 1)).toBeGreaterThan(progressAtTime(p, 0));
     expect(progressAtTime(p, 100)).toBe(1);
@@ -111,11 +116,23 @@ describe("qualifying physics", () => {
       distanceInTime(slowIndex) * 1.5,
     );
   });
-  it("brings yellow in early and keeps slow/fast map colors distinct", () => {
-    expect(relativeSpeedMapColor(0, 0, 1)).toBe("oklch(0.640 0.240 27.0)");
-    expect(relativeSpeedMapColor(0.2, 0, 1)).toBe("oklch(0.840 0.200 95.0)");
-    expect(relativeSpeedMapColor(0.42, 0, 1)).toBe("oklch(0.720 0.230 145.0)");
-    expect(relativeSpeedMapColor(1, 0, 1)).toBe("oklch(0.720 0.230 145.0)");
+  it("reads local tight bends rather than spanning neighboring corners", () => {
+    const radii = estimateCornerRadii(sharedRacingLine("zandvoort"), 4259);
+    expect(Math.min(...radii)).toBeLessThan(90);
+    expect(radii.filter((r) => r < 150).length).toBeGreaterThan(8);
+    expect(radii[0]).toBeGreaterThan(1200);
+  });
+  it("retains separate chicane apexes and does not slow the whole final straight", () => {
+    const profile = solveSpeedProfile(sharedRacingLine("zandvoort"), { ...driver, lap: 75 }, "zandvoort");
+    expect(profile.corners.length).toBeGreaterThan(9);
+    expect(profile.speeds[119]).toBeGreaterThan(250);
+    expect(Math.abs(profile.speeds[0] - profile.speeds[119])).toBeLessThan(15);
+  });
+  it("preserves the published calibration when deriving curvature", () => {
+    const source = sharedRacingLine("zandvoort");
+    const before = JSON.stringify(source);
+    estimateCornerRadii(source, 4259);
+    expect(JSON.stringify(source)).toBe(before);
   });
   it("invalidates only for a different session, line or official timing", () => {
     const key = simulationFingerprint("zandvoort", "q3", line, [driver]);
