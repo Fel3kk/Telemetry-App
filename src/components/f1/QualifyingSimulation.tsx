@@ -19,7 +19,6 @@ import {
   progressAtTime,
   relativeSpeedMapColor,
   simulationFingerprint,
-  speedAtTime,
 } from "@/lib/quali-physics";
 import { getSolvedSimulation, type SolvedSimulation } from "@/lib/quali-cache";
 
@@ -143,6 +142,29 @@ export function QualifyingSimulation({
       max: Math.max(...solved.player.speeds),
     };
   }, [solved]);
+  // Geometry and heatmap elements are static during playback, not 60 Hz work.
+  const linePoints = useMemo(
+    () => line.length ? [...line, line[0]].map((p) => `${p.x * 1080},${p.y * 608}`).join(" ") : "",
+    [line],
+  );
+  const speedSegments = useMemo(() => {
+    if (!solved || !speedMap || !speedRange) return null;
+    return solved.player.points.map((p, i, points) => {
+      const next = points[(i + 1) % points.length];
+      return (
+        <line
+          key={i}
+          x1={p.x * 1080}
+          y1={p.y * 608}
+          x2={next.x * 1080}
+          y2={next.y * 608}
+          stroke={relativeSpeedMapColor(solved.player.speeds[i], speedRange.min, speedRange.max)}
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+      );
+    });
+  }, [solved, speedMap, speedRange]);
   useEffect(() => {
     let active = true;
     setPlaying(false);
@@ -343,7 +365,7 @@ export function QualifyingSimulation({
               )}
               {!editing && line.length >= 3 && (
                 <polyline
-                  points={[...line, line[0]].map((p) => `${p.x * 1080},${p.y * 608}`).join(" ")}
+                  points={linePoints}
                   fill="none"
                   stroke="currentColor"
                   strokeOpacity="0.18"
@@ -352,29 +374,7 @@ export function QualifyingSimulation({
                   className="text-foreground"
                 />
               )}
-              {!editing &&
-                solved &&
-                speedMap &&
-                speedRange &&
-                solved.player.points.map((p, i, points) => {
-                  const next = points[(i + 1) % points.length];
-                  return (
-                    <line
-                      key={i}
-                      x1={p.x * 1080}
-                      y1={p.y * 608}
-                      x2={next.x * 1080}
-                      y2={next.y * 608}
-                      stroke={relativeSpeedMapColor(
-                        solved.player.speeds[i],
-                        speedRange.min,
-                        speedRange.max,
-                      )}
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                    />
-                  );
-                })}
+              {!editing && speedSegments}
               {!editing &&
                 solved &&
                 dots.map((d) => {
@@ -550,7 +550,6 @@ export function QualifyingSimulation({
 
           <div className="flex flex-col gap-3 border-y border-border py-3">
             {dots.map((d) => {
-              const profile = solved ? (d.role === "You" ? solved.player : solved.rival) : null;
               return (
                 <div key={d.role} className="min-w-0">
                   <div className="flex min-w-0 items-center justify-between gap-3">
@@ -567,16 +566,7 @@ export function QualifyingSimulation({
                       </div>
                     </div>
                     <div className="shrink-0 text-right">
-                      <div
-                        className="font-mono text-sm font-semibold tabular-nums"
-                        title="Estimated speed at the current lap position"
-                      >
-                        {profile ? Math.round(speedAtTime(profile, elapsed)) : "—"}
-                        <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                          km/h
-                        </span>
-                      </div>
-                      <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      <div className="font-mono text-sm font-semibold tabular-nums">
                         {format(d.lap)}
                       </div>
                     </div>
