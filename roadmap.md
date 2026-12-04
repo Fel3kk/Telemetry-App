@@ -1,8 +1,9 @@
 # Qualifying simulation
 - [ ] Remove inaccurate live-speed readouts and optimize playback rendering without changing lap/delta calculations.
 - [ ] Verify automatic constructor assignment from custom telemetry before removing manual controls.
+- [x] Fix legacy constructor aliases, telemetry-first lookup, and full-name/surname standings identities; seven helper regressions pass. Native teammate integration and real-account verification remain required before removing Teams.
 - [ ] Use saved rival telemetry in comparisons without pruning telemetry or changing the database.
-- [ ] Assess legacy removal without losing upload, charts, race-story, or comparison functionality.
+- [x] Assess legacy removal: uploads, lap tables, charts, race story, standings and comparison still require it; retain until native replacements are complete.
 - [x] Use recorded driver top speeds in lap-matched speed profiles and live delta, without setup sliders or setup-saving sections.
 - [x] Verify speed ingestion, cache invalidation, and playback (29 tests plus desktop/mobile Zandvoort playback; real account sign-in unavailable).
 - [x] Improve local corner detection and cyclic smoothing without replacing calibrated racing lines.

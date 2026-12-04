@@ -37,20 +37,28 @@ let qualiTimeMode = "lap"; // "lap" | "sectors"
 // Normalizes team names so variants like "Aston Martin 26" or
 // "aston martin" are treated as the same team ("Aston Martin").
 function canonicalTeam(t) {
-  if (!t) return "";
-  let s = String(t).trim();
-  // Strip trailing season/year suffixes: "Aston Martin 26", "Red Bull 2026".
-  s = s.replace(/[\s\-_]*(?:19|20)?\d{2}\s*$/, "").trim();
-  if (!s) return "";
-  const lower = s.toLowerCase();
-  // Match against the known colour palette keys, case-insensitively.
-  if (typeof TEAM_COLORS !== "undefined") {
-    for (const k of Object.keys(TEAM_COLORS)) {
-      if (k.toLowerCase() === lower) return k;
-    }
-  }
-  // Title-case fallback so "ASTON MARTIN" and "Aston Martin" merge.
-  return s.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  return globalThis.F1Identity.canonicalTeam(t);
+}
+
+// Exact matches take priority. A surname must not select between two full names.
+function matchingDriverName(name, candidates) {
+  const identity = globalThis.F1Identity;
+  const key = identity.normalizeDriver(name);
+  if (!key) return "";
+  const names = [...new Set(candidates.map(identity.normalizeDriver).filter(Boolean))];
+  if (names.includes(key)) return key;
+  const matches = names.filter((candidate) => identity.driverMatches(key, candidate));
+  return matches.length === 1 ? matches[0] : "";
+}
+
+function standingsDriverName(name, season = currentSeason) {
+  const identity = globalThis.F1Identity;
+  const key = identity.normalizeDriver(name);
+  if (key.includes(" ")) return key;
+  const fullNames = allSessions.filter((s) => Number(s.season) === Number(season))
+    .flatMap((s) => [s.driver_name, ...(s.results || []).map((r) => r.name)])
+    .map(identity.normalizeDriver).filter((n) => n.includes(" "));
+  return matchingDriverName(key, fullNames) || key;
 }
 
 // Team lookup that tolerates casing differences between the
@@ -59,15 +67,15 @@ function teamForDriver(teams, name, season = currentSeason, sessionTeam = "") {
   const recordedTeam = canonicalTeam(sessionTeam);
   if (recordedTeam && recordedTeam.toLowerCase() !== "unassigned") return recordedTeam;
   if (!name) return "";
-  const key = String(name).trim().toUpperCase();
+  const inferred = teamFromTelemetry(name, season);
+  if (inferred) return inferred;
   if (teams) {
-    if (teams[name]) return canonicalTeam(teams[name]);
-    for (const k of Object.keys(teams)) {
-      if (String(k).trim().toUpperCase() === key) return canonicalTeam(teams[k]);
-    }
+    const key = matchingDriverName(name, Object.keys(teams));
+    const entry = Object.keys(teams).find((n) => globalThis.F1Identity.normalizeDriver(n) === key);
+    const fallback = canonicalTeam(entry ? teams[entry] : "");
+    if (fallback.toLowerCase() !== "unassigned") return fallback;
   }
-  // Fallback: teams recorded inside the uploaded telemetry itself.
-  return canonicalTeam(teamFromTelemetry(key, season));
+  return "";
 }
 
 // Only the requested season can supply a missing constructor. Rebuild from
@@ -77,7 +85,7 @@ function teamFromTelemetry(upperName, season = currentSeason) {
     const map = {};
     const put = (n, t) => {
       if (!n || !t) return;
-      const k = String(n).trim().toUpperCase();
+      const k = globalThis.F1Identity.normalizeDriver(n);
       const v = canonicalTeam(t);
       if (!k || !v || v.toLowerCase() === "unassigned") return;
       if (!map[k]) map[k] = v;
@@ -93,9 +101,12 @@ function teamFromTelemetry(upperName, season = currentSeason) {
         (Array.isArray(rs.starting_grid) ? rs.starting_grid : []).forEach((e) =>
           put(e && e.name, e && e.team),
         );
+        (Array.isArray(rs.classification) ? rs.classification : []).forEach((e) =>
+          put(e && (e.name || e.driver_name || e["driver-name"]), e && (e.team || e["team-name"])),
+        );
       }
     });
-  return map[upperName] || "";
+  return map[matchingDriverName(upperName, Object.keys(map))] || "";
 }
 
 // Sector times of a driver's best lap (from the packet session history).
@@ -1330,7 +1341,7 @@ function isSessionSummary(o) {
 }
 
 function normalizeSessionSummary(o) {
-  const up = (v) => String(v || "").trim().toUpperCase();
+  const up = globalThis.F1Identity.normalizeDriver;
   const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
   const rawCls = Array.isArray(o.classification)
     ? o.classification
@@ -1344,7 +1355,7 @@ function normalizeSessionSummary(o) {
         ...e,
         position: num(e.position),
         name: up(e.name || e.driver_name || e["driver-name"]),
-        team: e.team || e["team-name"] || "",
+        team: canonicalTeam(e.team || e["team-name"] || ""),
         status: status || (is_dnf ? "DNF" : "FINISHED"),
         points: num(e.points) || 0,
         is_dnf,
@@ -1358,13 +1369,18 @@ function normalizeSessionSummary(o) {
   const fullName = up(o.driver_name);
   let me = classification.find((e) => e.is_player);
   if (!me && fullName) {
-    me = classification.find((e) => e.name === fullName) ||
-      classification.find((e) => fullName.split(/\s+/).includes(e.name));
+    const match = matchingDriverName(fullName, classification.map((e) => e.name));
+    me = classification.find((e) => e.name === match);
   }
   const playerName = me?.name || up(o.race_story?.player_name) || fullName;
 
   const results = Array.isArray(o.results) && o.results.length
-    ? o.results.map((r) => ({ ...r, name: up(r.name || r.driver_name) }))
+    ? o.results.map((r) => {
+        const name = up(r.name || r.driver_name || r["driver-name"]);
+        const match = matchingDriverName(name, classification.map((e) => e.name));
+        const entry = classification.find((e) => e.name === match);
+        return { ...r, name, team: canonicalTeam(r.team || r["team-name"] || entry?.team || "") };
+      })
     : classification.map((e) => ({
         name: e.name,
         team: e.team,
@@ -3677,12 +3693,15 @@ function renderDriverComparisonControls() {
 function comparisonLineDatasets(lapNumbers, label, valueForLap) {
   return getSelectedComparisonDrivers().map((driver) => {
     const color = getComparisonDriverColor(driver);
+    const byLap = new Map();
+    driver.lap_history.forEach((entry) => {
+      const lap = Number(entry.lap);
+      if (!byLap.has(lap)) byLap.set(lap, entry);
+    });
     return {
       label: `${driver.name} · ${label}`,
       data: lapNumbers.map((lapNumber) => {
-        const lap = driver.lap_history.find(
-          (entry) => Number(entry.lap) === Number(lapNumber),
-        );
+        const lap = byLap.get(Number(lapNumber));
         if (!lap) return null;
         const value = valueForLap(lap);
         return Number.isFinite(value) ? value : null;
@@ -4959,13 +4978,15 @@ function renderStandingsTable() {
   allSessions
     .filter((s) => s.season === currentSeason)
     .forEach((session) => {
-      if (session.driver_name && !driversMap[session.driver_name]) {
-        driversMap[session.driver_name] = { points: 0, positions: {} };
+      const player = standingsDriverName(session.driver_name);
+      if (player && !driversMap[player]) {
+        driversMap[player] = { points: 0, positions: {} };
       }
       if (session.results) {
         session.results.forEach((res) => {
-          if (!driversMap[res.name]) {
-            driversMap[res.name] = { points: 0, positions: {} };
+          const name = standingsDriverName(res.name);
+          if (!driversMap[name]) {
+            driversMap[name] = { points: 0, positions: {} };
           }
         });
       }
@@ -4987,7 +5008,7 @@ function renderStandingsTable() {
     const set = new Set();
     (s.race_story?.classification || []).forEach((e) => {
       const isDNF = e.is_dnf || (e.status && !/FINISHED/i.test(e.status));
-      if (isDNF && e.name) set.add(String(e.name).toUpperCase());
+      if (isDNF && e.name) set.add(standingsDriverName(e.name));
     });
     sessionDnfSets[key] = set;
   });
@@ -4997,7 +5018,7 @@ function renderStandingsTable() {
     const sKey = session.id || session.created_at;
     const dnfSet = sessionDnfSets[sKey] || new Set();
     session.results.forEach((res) => {
-      const driverName = res.name;
+      const driverName = standingsDriverName(res.name);
       const isDNF = dnfSet.has(String(driverName || "").toUpperCase());
       driversMap[driverName].positions[sKey] = isDNF ? "DNF" : res.position;
 
@@ -5106,7 +5127,7 @@ function renderStandingsTable() {
 
   container.innerHTML = html;
   enableTableRowReorder("#standings-container .standings-table");
-  // Render driver assignment UI below the standings
+  // Keep correction controls until native teammate inference is verified too.
   try {
     renderDriverAssignments(driverNames);
   } catch (err) {
@@ -5145,6 +5166,7 @@ function sessionFingerprint(s) {
 function computeSeasonStandings(season) {
   const drivers = {};
   const ensureDriver = (name) => {
+    name = standingsDriverName(name, season);
     if (!drivers[name]) {
       drivers[name] = {
         points: 0, wins: 0, race_wins: 0, sprint_wins: 0, podiums: 0,
@@ -5177,11 +5199,11 @@ function computeSeasonStandings(season) {
     const dnfNames = new Set(
       rsClass
         .filter((e) => e.is_dnf || (e.status && !/FINISHED/i.test(e.status)))
-        .map((e) => (e.name || "").toUpperCase())
+        .map((e) => standingsDriverName(e.name, season))
         .filter(Boolean),
     );
     (session.results || []).forEach((res) => {
-      const name = res.name;
+      const name = standingsDriverName(res.name, season);
       if (!name) return;
       const driver = ensureDriver(name);
       const pos = parseInt(res.position);
@@ -5209,7 +5231,7 @@ function computeSeasonStandings(season) {
     // counted from session.results — this makes DNFs (and any other missing
     // driver) count towards the GP (races) total.
     rsClass.forEach((e) => {
-      const name = (e.name || "").toUpperCase();
+      const name = standingsDriverName(e.name, season);
       if (!name || seen.has(name)) return;
       const isDNF = e.is_dnf || (e.status && !/FINISHED/i.test(e.status));
       const driver = ensureDriver(name);
