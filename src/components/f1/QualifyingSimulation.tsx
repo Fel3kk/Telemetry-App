@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Pause,
-  Play,
-  RotateCcw,
-  Pencil,
-  Check,
-  Undo2,
-  X,
-  Thermometer,
-} from "lucide-react";
+import { Pause, Play, RotateCcw, Pencil, Check, Undo2, X, Thermometer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { getActiveCareer } from "@/lib/career";
@@ -24,17 +15,33 @@ import { RacingLineActions } from "./RacingLineActions";
 import { resolveRacingLine, sharedRacingLine } from "@/lib/racing-lines";
 import { loadTrackData, saveTrackData } from "@/lib/track-cloud";
 import {
+  liveDelta,
   progressAtTime,
   relativeSpeedMapColor,
   simulationFingerprint,
-  timeAtProgress,
+  speedAtTime,
 } from "@/lib/quali-physics";
 import { getSolvedSimulation, type SolvedSimulation } from "@/lib/quali-cache";
 
-type QualiSession = { id: string; driver_name: string; track_name: string; category: string; session_type: string; results: QualiResult[] };
+type QualiSession = {
+  id: string;
+  driver_name: string;
+  track_name: string;
+  category: string;
+  session_type: string;
+  results: QualiResult[];
+};
 const format = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`;
 
-export function QualifyingSimulation({ season, track, cat }: { season: number; track: string; cat?: string }) {
+export function QualifyingSimulation({
+  season,
+  track,
+  cat,
+}: {
+  season: number;
+  track: string;
+  cat?: string;
+}) {
   const [sessions, setSessions] = useState<QualiSession[]>([]);
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("Loading qualifying sessions…");
@@ -59,23 +66,40 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
     setSessions([]);
     (async () => {
       try {
-        let query = supabase.from("telemetry_sessions").select("id,driver_name,track_name,category,session_type,results").eq("season", season);
+        let query = supabase
+          .from("telemetry_sessions")
+          .select("id,driver_name,track_name,category,session_type,results")
+          .eq("season", season);
         const career = getActiveCareer();
         if (career) query = query.eq("career_slot", career);
         const { data, error } = await query;
         if (error) throw error;
         if (!active) return;
-        const rows = (data ?? []).filter((s) => trackSlug(s.track_name) === trackSlug(track) && /quali|shootout/i.test(`${s.category} ${s.session_type}`) &&
-          (cat === "Sprint" ? /sprint|shootout/i.test(`${s.category} ${s.session_type}`) : !/sprint|shootout/i.test(`${s.category} ${s.session_type}`)))
-          .sort((a,b) => String(a.session_type).localeCompare(String(b.session_type), undefined, { numeric: true })) as QualiSession[];
+        const rows = (data ?? [])
+          .filter(
+            (s) =>
+              trackSlug(s.track_name) === trackSlug(track) &&
+              /quali|shootout/i.test(`${s.category} ${s.session_type}`) &&
+              (cat === "Sprint"
+                ? /sprint|shootout/i.test(`${s.category} ${s.session_type}`)
+                : !/sprint|shootout/i.test(`${s.category} ${s.session_type}`)),
+          )
+          .sort((a, b) =>
+            String(a.session_type).localeCompare(String(b.session_type), undefined, {
+              numeric: true,
+            }),
+          ) as QualiSession[];
         setSessions(rows);
         setSelected(rows.at(-1)?.id ?? "");
         setStatus(rows.length ? "" : "No qualifying sessions uploaded for this weekend yet.");
       } catch {
-        if (active) setStatus("Qualifying could not load. Check your connection and reload this page.");
+        if (active)
+          setStatus("Qualifying could not load. Check your connection and reload this page.");
       }
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [season, track, cat]);
 
   useEffect(() => {
@@ -85,20 +109,29 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
     setLine(sharedRacingLine(track));
     setLineMessage("");
     let live = true;
-    loadTrackData("racing_line", trackSlug(track)).then((saved) => { if (live && saved) setLine(resolveRacingLine(track, saved)); }).catch(() => {});
-    return () => { live = false; };
+    loadTrackData("racing_line", trackSlug(track))
+      .then((saved) => {
+        if (live && saved) setLine(resolveRacingLine(track, saved));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [track]);
 
   const session = sessions.find((s) => s.id === selected);
-  const pair = useMemo(() => session ? replayPair(Array.isArray(session.results) ? session.results : [], session.driver_name) : null, [session]);
+  const pair = useMemo(
+    () =>
+      session
+        ? replayPair(Array.isArray(session.results) ? session.results : [], session.driver_name)
+        : null,
+    [session],
+  );
   const duration = pair ? Math.max(pair.player.lap, pair.rival.lap) : 0;
   const fingerprint = useMemo(
     () =>
       pair && line.length >= 3
-        ? simulationFingerprint(trackSlug(track), selected, line, [
-            pair.player,
-            pair.rival,
-          ])
+        ? simulationFingerprint(trackSlug(track), selected, line, [pair.player, pair.rival])
         : "",
     [pair, line, track, selected],
   );
@@ -149,28 +182,17 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
       active = false;
     };
   }, [fingerprint, pair, line, track]);
-  const gap = solved
-    ? (() => {
-        const progress = Math.min(
-          progressAtTime(solved.player, elapsed),
-          progressAtTime(solved.rival, elapsed),
-        );
-        return (
-          timeAtProgress(solved.player, progress) -
-          timeAtProgress(solved.rival, progress)
-        );
-      })()
-    : 0;
-  useEffect(() => { setPlaying(false); setElapsed(0); }, [selected]);
+  const gap = solved ? liveDelta(elapsed, solved.player, solved.rival) : 0;
+  useEffect(() => {
+    setPlaying(false);
+    setElapsed(0);
+  }, [selected]);
   useEffect(() => {
     if (!playing || !pair || !solved) return;
     let frame = 0;
     clock.current = null;
     const tick = (now: number) => {
-      const dt =
-        clock.current === null
-          ? 0
-          : Math.min((now - clock.current) / 1000, 0.1);
+      const dt = clock.current === null ? 0 : Math.min((now - clock.current) / 1000, 0.1);
       clock.current = now;
       setElapsed((previous) => Math.min(duration, previous + dt * speed));
       frame = requestAnimationFrame(tick);
@@ -178,17 +200,20 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playing, pair, duration, speed, solved]);
-  useEffect(() => { if (duration > 0 && elapsed >= duration) setPlaying(false); }, [elapsed, duration]);
   useEffect(() => {
-    const pause = () => { if (document.hidden) setPlaying(false); };
+    if (duration > 0 && elapsed >= duration) setPlaying(false);
+  }, [elapsed, duration]);
+  useEffect(() => {
+    const pause = () => {
+      if (document.hidden) setPlaying(false);
+    };
     document.addEventListener("visibilitychange", pause);
     return () => document.removeEventListener("visibilitychange", pause);
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || editing || !pair || !solved || imageFailed)
-        return;
+      if (e.code !== "Space" || editing || !pair || !solved || imageFailed) return;
       const t = e.target as HTMLElement;
       if (/INPUT|SELECT|TEXTAREA|BUTTON/.test(t.tagName)) return;
       e.preventDefault();
@@ -205,25 +230,27 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
     setEditing(false);
     try {
       const ok = await saveTrackData("racing_line", trackSlug(track), draft);
-      setLineMessage(ok ? "Saved to your account — it now shows on all your devices." : "Line updated here. Sign in to keep it on all your devices.");
+      setLineMessage(
+        ok
+          ? "Saved to your account — it now shows on all your devices."
+          : "Line updated here. Sign in to keep it on all your devices.",
+      );
     } catch {
       setLineMessage("Line updated here, but saving to your account failed. Try again later.");
     }
   }
   const visibleLine = editing ? draft : line;
-  const dots = pair ? [
-    { ...pair.player, role: "You", className: "text-replay-player" },
-    { ...pair.rival, role: `P${pair.rival.position}`, className: "text-replay-rival" },
-  ] : [];
+  const dots = pair
+    ? [
+        { ...pair.player, role: "You", className: "text-replay-player" },
+        { ...pair.rival, role: `P${pair.rival.position}`, className: "text-replay-rival" },
+      ]
+    : [];
 
   return (
     <section className="quali-simulation w-full">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="flex flex-wrap gap-2"
-          role="group"
-          aria-label="Qualifying sessions"
-        >
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Qualifying sessions">
           {sessions.map((s) => (
             <Button
               key={s.id}
@@ -236,7 +263,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
           ))}
         </div>
         <span className="text-xs text-muted-foreground">
-          Estimated pace · uploaded lap times
+          Uploaded lap times · recorded top speeds when available
         </span>
       </div>
       {status && (
@@ -252,9 +279,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
       {!status && !pair && (
         <p className="mb-4 text-sm text-muted-foreground">
           A valid player lap and{" "}
-          {session?.results?.some(
-            (r) => r.name === session.driver_name && Number(r.position) === 1,
-          )
+          {session?.results?.some((r) => r.name === session.driver_name && Number(r.position) === 1)
             ? "P2"
             : "P1"}{" "}
           lap are needed for this session.
@@ -268,8 +293,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
               alt={`${track} circuit`}
               className="absolute inset-0 h-full w-full object-fill"
               onError={() => {
-                if (image !== trackMapFallbackUrl(track))
-                  setImage(trackMapFallbackUrl(track));
+                if (image !== trackMapFallbackUrl(track)) setImage(trackMapFallbackUrl(track));
                 else setImageFailed(true);
               }}
             />
@@ -299,9 +323,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
               {editing && visibleLine.length > 0 && (
                 <>
                   <polyline
-                    points={visibleLine
-                      .map((p) => `${p.x * 1080},${p.y * 608}`)
-                      .join(" ")}
+                    points={visibleLine.map((p) => `${p.x * 1080},${p.y * 608}`).join(" ")}
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="3"
@@ -314,18 +336,14 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
                       cy={p.y * 608}
                       r={i === 0 ? 8 : 4}
                       fill="currentColor"
-                      className={
-                        i === 0 ? "text-replay-player" : "text-replay-rival"
-                      }
+                      className={i === 0 ? "text-replay-player" : "text-replay-rival"}
                     />
                   ))}
                 </>
               )}
               {!editing && line.length >= 3 && (
                 <polyline
-                  points={[...line, line[0]]
-                    .map((p) => `${p.x * 1080},${p.y * 608}`)
-                    .join(" ")}
+                  points={[...line, line[0]].map((p) => `${p.x * 1080},${p.y * 608}`).join(" ")}
                   fill="none"
                   stroke="currentColor"
                   strokeOpacity="0.18"
@@ -360,19 +378,11 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
               {!editing &&
                 solved &&
                 dots.map((d) => {
-                  const profile =
-                    d.role === "You" ? solved.player : solved.rival;
+                  const profile = d.role === "You" ? solved.player : solved.rival;
                   const progress = progressAtTime(profile, elapsed);
                   const p = pointOnLine(profile.points, progress);
-                  const previousProgress = progressAtTime(
-                    profile,
-                    Math.max(0, elapsed - 0.8),
-                  );
-                  const trail = trailOnLine(
-                    profile.points,
-                    progress,
-                    progress - previousProgress,
-                  );
+                  const previousProgress = progressAtTime(profile, Math.max(0, elapsed - 0.8));
+                  const trail = trailOnLine(profile.points, progress, progress - previousProgress);
                   return (
                     <g
                       key={d.role}
@@ -392,11 +402,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
                             strokeLinecap="round"
                             strokeLinejoin="round"
                           />
-                          <circle
-                            className="quali-car-pulse"
-                            r="18"
-                            fill="currentColor"
-                          />
+                          <circle className="quali-car-pulse" r="18" fill="currentColor" />
                         </>
                       )}
                       <circle
@@ -445,21 +451,35 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
                 <RotateCcw />
               </Button>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-sm tabular-nums">
-                {format(elapsed)}
-              </span>
-              {solved && elapsed > 0 && (
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${gap > 0 ? "bg-destructive/15 text-destructive" : "bg-primary/15 text-primary"}`}
-                  title="Live gap to the other driver"
-                >
-                  {gap > 0 ? "+" : "−"}
-                  {Math.abs(gap).toFixed(3)}
-                </span>
-              )}
-            </div>
+            <span className="font-mono text-sm tabular-nums">{format(elapsed)}</span>
           </div>
+
+          {solved && pair && (
+            <div
+              className="rounded-md border border-border bg-background/60 px-3 py-2"
+              title="Estimated time difference at the same point on the track; positive means you are behind."
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Live delta
+                </span>
+                <span
+                  className={`font-mono text-lg font-bold tabular-nums ${gap > 0.0005 ? "text-destructive" : "text-primary"}`}
+                >
+                  {gap > 0.0005 ? "+" : gap < -0.0005 ? "−" : "±"}
+                  {Math.abs(gap).toFixed(3)}s
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {gap > 0.0005
+                  ? `You are behind ${pair.rival.name}`
+                  : gap < -0.0005
+                    ? `You are ahead of ${pair.rival.name}`
+                    : `Level with ${pair.rival.name}`}
+                {" · same track point"}
+              </p>
+            </div>
+          )}
 
           <label className="block">
             <span className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">
@@ -486,10 +506,7 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
               <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
                 Speed
               </span>
-              <span
-                className="font-mono text-xs tabular-nums"
-                aria-live="polite"
-              >
+              <span className="font-mono text-xs tabular-nums" aria-live="polite">
                 {speed}×
               </span>
             </div>
@@ -519,7 +536,8 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
           {speedMap && speedRange && (
             <div className="space-y-1" aria-label="Estimated speed legend">
               <div className="flex justify-between text-[11px] text-muted-foreground">
-                <span>Estimated speed</span><span>km/h</span>
+                <span>Estimated speed</span>
+                <span>km/h</span>
               </div>
               <div className="quali-speed-legend h-2 w-full rounded-sm" />
               <div className="flex justify-between font-mono text-xs tabular-nums">
@@ -530,41 +548,57 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
             </div>
           )}
 
-          <div className="flex flex-col gap-2 border-y border-border py-3">
-            {dots.map((d) => (
-              <div
-                key={d.role}
-                className="flex min-w-0 items-center justify-between gap-3"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full bg-current ${d.className}`}
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold">{d.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {d.role} · P{d.position}
-                      {elapsed >= d.lap ? " · Finished" : ""}
+          <div className="flex flex-col gap-3 border-y border-border py-3">
+            {dots.map((d) => {
+              const profile = solved ? (d.role === "You" ? solved.player : solved.rival) : null;
+              return (
+                <div key={d.role} className="min-w-0">
+                  <div className="flex min-w-0 items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full bg-current ${d.className}`}
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold">{d.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {d.role} · P{d.position}
+                          {elapsed >= d.lap ? " · Finished" : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div
+                        className="font-mono text-sm font-semibold tabular-nums"
+                        title="Estimated speed at the current lap position"
+                      >
+                        {profile ? Math.round(speedAtTime(profile, elapsed)) : "—"}
+                        <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                          km/h
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {format(d.lap)}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="font-mono text-sm tabular-nums">
-                    {format(d.lap)}
+                  <div className="mt-1 flex flex-wrap justify-between gap-x-3 gap-y-1 pl-[18px] text-[10px] text-muted-foreground">
+                    <span>
+                      {d.topSpeedKmph
+                        ? `Recorded ${d.topSpeedKmph.toFixed(1)} km/h · ${d.speedSource === "speed-trap" ? "speed trap" : "session peak"}`
+                        : "Top speed estimated from track geometry"}
+                    </span>
+                    {d.sectors && (
+                      <span className="font-mono tabular-nums">
+                        {d.sectors.map((x) => x.toFixed(3)).join(" · ")}
+                      </span>
+                    )}
                   </div>
-                  {d.sectors && (
-                    <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {d.sectors.map((x) => x.toFixed(3)).join(" · ")}
-                    </div>
-                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {pair && (
               <div className="flex flex-wrap justify-between gap-2 text-sm">
-                <span className="text-muted-foreground">
-                  Lap-time difference
-                </span>
+                <span className="text-muted-foreground">Lap-time difference</span>
                 <span className="font-mono">
                   {pair.player.lap >= pair.rival.lap ? "+" : "−"}
                   {Math.abs(pair.player.lap - pair.rival.lap).toFixed(3)}s
@@ -621,8 +655,8 @@ export function QualifyingSimulation({ season, track, cat }: { season: number; t
           )}
           {editing && (
             <p className="text-sm text-muted-foreground">
-              Start at the finish line, then tap around the circuit in driving
-              order. {draft.length} points.
+              Start at the finish line, then tap around the circuit in driving order. {draft.length}{" "}
+              points.
             </p>
           )}
           {!editing && line.length < 3 && !imageFailed && (

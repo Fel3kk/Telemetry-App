@@ -62,7 +62,7 @@ export function estimateCornerRadii(line: Point[], distance: number): number[] {
     Array.from({ length: denseCount }, (_, i) => pointOnLine(line, i / denseCount)),
     2,
     false,
-  ).map((p) => ({ x: p.x, y: p.y * 608 / 1080 }));
+  ).map((p) => ({ x: p.x, y: (p.y * 608) / 1080 }));
   const perimeter = dense.reduce((total, p, i) => {
     const next = dense[(i + 1) % denseCount];
     return total + Math.hypot(p.x - next.x, p.y - next.y);
@@ -70,18 +70,20 @@ export function estimateCornerRadii(line: Point[], distance: number): number[] {
   if (perimeter < 1e-6) throw new Error("The racing line has no usable length.");
   const scale = distance / perimeter;
   return Array.from({ length: COUNT }, (_, i) => {
-    const center = Math.round(i * denseCount / COUNT) % denseCount;
+    const center = Math.round((i * denseCount) / COUNT) % denseCount;
     const b = dense[center];
-    const estimates = [20, 40, 60].map((window) => {
-      const offset = Math.max(1, Math.round(window / (distance / denseCount)));
-      const a = dense[(center + denseCount - offset) % denseCount];
-      const c = dense[(center + offset) % denseCount];
-      const ab = Math.hypot(b.x - a.x, b.y - a.y);
-      const bc = Math.hypot(c.x - b.x, c.y - b.y);
-      const ac = Math.hypot(c.x - a.x, c.y - a.y);
-      const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-      return cross > 1e-10 ? (ab * bc * ac / (2 * cross)) * scale : 1e6;
-    }).sort((a, b) => a - b);
+    const estimates = [20, 40, 60]
+      .map((window) => {
+        const offset = Math.max(1, Math.round(window / (distance / denseCount)));
+        const a = dense[(center + denseCount - offset) % denseCount];
+        const c = dense[(center + offset) % denseCount];
+        const ab = Math.hypot(b.x - a.x, b.y - a.y);
+        const bc = Math.hypot(c.x - b.x, c.y - b.y);
+        const ac = Math.hypot(c.x - a.x, c.y - a.y);
+        const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+        return cross > 1e-10 ? ((ab * bc * ac) / (2 * cross)) * scale : 1e6;
+      })
+      .sort((a, b) => a - b);
     return estimates[1];
   });
 }
@@ -134,8 +136,10 @@ export function solveSpeedProfile(
   }
   // Session peaks constrain the estimate; they do not measure speed at each corner.
   const recorded = driver.topSpeedKmph;
-  const topSpeed = (typeof recorded === "number" && Number.isFinite(recorded) && recorded >= 100 && recorded <= 420
-    ? recorded : 315 + 30 * clamp(longestStraight / 1000, 0, 1)) / 3.6;
+  const topSpeed =
+    (typeof recorded === "number" && Number.isFinite(recorded) && recorded >= 100 && recorded <= 420
+      ? recorded
+      : 315 + 30 * clamp(longestStraight / 1000, 0, 1)) / 3.6;
   const caps = radii.map((radius) => cornerSpeedCap(radius, topSpeed));
   const buildSpeeds = (cornerFactor: number) => {
     const velocity = caps.map((cap, i) =>
@@ -155,7 +159,8 @@ export function solveSpeedProfile(
       for (let i = 0; i < COUNT; i++) {
         const next = (i + 1) % COUNT;
         // Slower official laps may include gentler exits, not just slower apexes.
-        const acceleration = G * Math.max(0.45, 1.35 * (1 - velocity[i] / (345 / 3.6))) * clamp(cornerFactor, 0.15, 1);
+        const acceleration =
+          G * Math.max(0.45, 1.35 * (1 - velocity[i] / (345 / 3.6))) * clamp(cornerFactor, 0.15, 1);
         velocity[next] = Math.min(
           velocity[next],
           Math.sqrt(velocity[i] ** 2 + 2 * acceleration * lengths[i]),
@@ -199,7 +204,9 @@ export function solveSpeedProfile(
     .filter(
       ({ cap, i }) =>
         radii[i] <= 1050 &&
-        cap <= caps[(i + COUNT - 1) % COUNT] && cap < caps[(i + 1) % COUNT] && cap < 285 / 3.6,
+        cap <= caps[(i + COUNT - 1) % COUNT] &&
+        cap < caps[(i + 1) % COUNT] &&
+        cap < 285 / 3.6,
     )
     .sort((a, b) => a.cap - b.cap);
   const corners: number[] = [];
@@ -230,9 +237,7 @@ export function progressAtTime(profile: SpeedProfile, elapsed: number): number {
   const endSpeed = profile.speeds[(i + 1) % COUNT];
   const meanSpeed = (startSpeed + endSpeed) / 2;
   const distanceFraction =
-    (startSpeed * timeFraction +
-      0.5 * (endSpeed - startSpeed) * timeFraction ** 2) /
-    meanSpeed;
+    (startSpeed * timeFraction + 0.5 * (endSpeed - startSpeed) * timeFraction ** 2) / meanSpeed;
   return t >= profile.lap ? 1 : (i + clamp(distanceFraction, 0, 1)) / COUNT;
 }
 
@@ -249,31 +254,33 @@ export function timeAtProgress(profile: SpeedProfile, progress: number): number 
       ? distanceFraction
       : (2 * distanceFraction * meanSpeed) /
         (startSpeed +
-          Math.sqrt(
-            Math.max(
-              0,
-              startSpeed ** 2 + 2 * delta * distanceFraction * meanSpeed,
-            ),
-          ));
-  return (
-    profile.times[i] +
-    (profile.times[i + 1] - profile.times[i]) * clamp(timeFraction, 0, 1)
-  );
+          Math.sqrt(Math.max(0, startSpeed ** 2 + 2 * delta * distanceFraction * meanSpeed)));
+  return profile.times[i] + (profile.times[i + 1] - profile.times[i]) * clamp(timeFraction, 0, 1);
+}
+
+/** Estimated speed shown beside each dot during playback and scrubbing. */
+export function speedAtTime(profile: SpeedProfile, elapsed: number): number {
+  const progress = progressAtTime(profile, elapsed) * COUNT;
+  const index = Math.min(COUNT - 1, Math.floor(progress));
+  const fraction = progress - index;
+  const start = profile.speeds[index];
+  const end = profile.speeds[(index + 1) % COUNT];
+  return start + (end - start) * fraction;
+}
+
+/** Positive means the player reaches the same track point later than the rival. */
+export function liveDelta(elapsed: number, player: SpeedProfile, rival: SpeedProfile): number {
+  const progress = Math.min(progressAtTime(player, elapsed), progressAtTime(rival, elapsed));
+  return timeAtProgress(player, progress) - timeAtProgress(rival, progress);
 }
 
 export function relativeSpeedMapColor(speed: number, min: number, max: number): string {
   const range = max - min;
   const relativeSpeed = range > 0 ? clamp((speed - min) / range, 0, 1) : 0.25;
-  const upperIndex = SPEED_MAP_STOPS.findIndex(
-    (stop) => stop.at >= relativeSpeed,
-  );
-  const upper =
-    SPEED_MAP_STOPS[
-      upperIndex < 0 ? SPEED_MAP_STOPS.length - 1 : upperIndex
-    ];
+  const upperIndex = SPEED_MAP_STOPS.findIndex((stop) => stop.at >= relativeSpeed);
+  const upper = SPEED_MAP_STOPS[upperIndex < 0 ? SPEED_MAP_STOPS.length - 1 : upperIndex];
   const lower = SPEED_MAP_STOPS[Math.max(0, upperIndex - 1)];
-  const progress =
-    upper.at === lower.at ? 1 : (relativeSpeed - lower.at) / (upper.at - lower.at);
+  const progress = upper.at === lower.at ? 1 : (relativeSpeed - lower.at) / (upper.at - lower.at);
   return `color-mix(in oklch, var(--${lower.token}) ${((1 - progress) * 100).toFixed(2)}%, var(--${upper.token}))`;
 }
 

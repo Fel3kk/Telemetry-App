@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   cornerSpeedCap,
   estimateCornerRadii,
+  liveDelta,
   progressAtTime,
   simulationFingerprint,
   solveSpeedProfile,
+  speedAtTime,
   timeAtProgress,
 } from "./quali-physics";
 import { sharedRacingLine } from "./racing-lines";
@@ -78,8 +80,13 @@ describe("qualifying physics", () => {
     for (const index of [40, 80, 120]) {
       const boundary = p.times[index];
       if (boundary === undefined) throw new Error("Missing boundary timing");
-      expect(Math.abs(progressAtTime(p, boundary) - progressAtTime(p, boundary - 0.001))).toBeLessThan(0.0001);
-      expect(timeAtProgress(p, progressAtTime(p, boundary - 0.001))).toBeCloseTo(boundary - 0.001, 8);
+      expect(
+        Math.abs(progressAtTime(p, boundary) - progressAtTime(p, boundary - 0.001)),
+      ).toBeLessThan(0.0001);
+      expect(timeAtProgress(p, progressAtTime(p, boundary - 0.001))).toBeCloseTo(
+        boundary - 0.001,
+        8,
+      );
     }
     expect(progressAtTime(p, -1)).toBe(0);
     expect(progressAtTime(p, 1)).toBeGreaterThan(progressAtTime(p, 0));
@@ -95,9 +102,7 @@ describe("qualifying physics", () => {
     );
     expect(acceleratingIndex).toBeGreaterThanOrEqual(0);
     const time = (p.times[acceleratingIndex] + p.times[acceleratingIndex + 1]) / 2;
-    expect(progressAtTime(p, time)).toBeLessThan(
-      (acceleratingIndex + 0.5) / p.speeds.length,
-    );
+    expect(progressAtTime(p, time)).toBeLessThan((acceleratingIndex + 0.5) / p.speeds.length);
     expect(timeAtProgress(p, progressAtTime(p, time))).toBeCloseTo(time, 8);
 
     const segmentMeans = p.speeds.map(
@@ -107,14 +112,9 @@ describe("qualifying physics", () => {
     const slowIndex = segmentMeans.indexOf(Math.min(...segmentMeans));
     const distanceInTime = (index: number) => {
       const midpoint = (p.times[index] + p.times[index + 1]) / 2;
-      return (
-        progressAtTime(p, midpoint + 0.05) -
-        progressAtTime(p, midpoint - 0.05)
-      );
+      return progressAtTime(p, midpoint + 0.05) - progressAtTime(p, midpoint - 0.05);
     };
-    expect(distanceInTime(fastIndex)).toBeGreaterThan(
-      distanceInTime(slowIndex) * 1.5,
-    );
+    expect(distanceInTime(fastIndex)).toBeGreaterThan(distanceInTime(slowIndex) * 1.5);
   });
   it("reads local tight bends rather than spanning neighboring corners", () => {
     const radii = estimateCornerRadii(sharedRacingLine("zandvoort"), 4259);
@@ -123,7 +123,11 @@ describe("qualifying physics", () => {
     expect(radii[0]).toBeGreaterThan(1200);
   });
   it("retains separate chicane apexes and does not slow the whole final straight", () => {
-    const profile = solveSpeedProfile(sharedRacingLine("zandvoort"), { ...driver, lap: 75 }, "zandvoort");
+    const profile = solveSpeedProfile(
+      sharedRacingLine("zandvoort"),
+      { ...driver, lap: 75 },
+      "zandvoort",
+    );
     expect(profile.corners.length).toBeGreaterThan(9);
     expect(profile.speeds[119]).toBeGreaterThan(250);
     expect(Math.abs(profile.speeds[0] - profile.speeds[119])).toBeLessThan(15);
@@ -143,6 +147,58 @@ describe("qualifying physics", () => {
     expect(
       simulationFingerprint("zandvoort", "q3", line, [{ ...driver, sectors: [26, 29, 35] }]),
     ).not.toBe(key);
+  });
+  it("uses each driver's recorded speed ceiling in the same lap geometry", () => {
+    const lowDrag = solveSpeedProfile(
+      sharedRacingLine("zandvoort"),
+      { ...driver, lap: 69.232, topSpeedKmph: 341.3, speedSource: "speed-trap" },
+      "zandvoort",
+    );
+    const highDownforce = solveSpeedProfile(
+      sharedRacingLine("zandvoort"),
+      { ...driver, lap: 69.232, topSpeedKmph: 325.8, speedSource: "speed-trap" },
+      "zandvoort",
+    );
+    expect(Math.max(...lowDrag.speeds)).toBeGreaterThan(Math.max(...highDownforce.speeds));
+    expect(lowDrag.lap).toBeCloseTo(69.232, 2);
+    expect(highDownforce.lap).toBeCloseTo(69.232, 2);
+    expect(progressAtTime(lowDrag, 30)).not.toBeCloseTo(progressAtTime(highDownforce, 30), 5);
+  });
+  it("reports live speed and same-point delta throughout playback", () => {
+    const player = solveSpeedProfile(
+      sharedRacingLine("zandvoort"),
+      { ...driver, lap: 69.666, topSpeedKmph: 341.3 },
+      "zandvoort",
+    );
+    const rival = solveSpeedProfile(
+      sharedRacingLine("zandvoort"),
+      { ...driver, lap: 69.232, topSpeedKmph: 337 },
+      "zandvoort",
+    );
+    expect(liveDelta(0, player, rival)).toBe(0);
+    expect(liveDelta(35, player, rival)).toBeGreaterThan(0.1);
+    expect(liveDelta(35, player, rival)).toBeLessThan(0.434);
+    expect(liveDelta(69.666, player, rival)).toBeCloseTo(0.434, 3);
+    expect(speedAtTime(player, 0)).toBeGreaterThanOrEqual(65);
+    expect(speedAtTime(player, 30)).toBeGreaterThan(65);
+    expect(speedAtTime(player, 69.666)).toBeLessThanOrEqual(341.3);
+  });
+  it("invalidates cached playback when recorded speed or provenance changes", () => {
+    const original = simulationFingerprint("zandvoort", "q3", line, [driver]);
+    expect(
+      simulationFingerprint("zandvoort", "q3", line, [
+        { ...driver, topSpeedKmph: 341.3, speedSource: "speed-trap" },
+      ]),
+    ).not.toBe(original);
+    expect(
+      simulationFingerprint("zandvoort", "q3", line, [
+        { ...driver, topSpeedKmph: 341.3, speedSource: "telemetry" },
+      ]),
+    ).not.toBe(
+      simulationFingerprint("zandvoort", "q3", line, [
+        { ...driver, topSpeedKmph: 341.3, speedSource: "speed-trap" },
+      ]),
+    );
   });
   it("rejects collapsed geometry", () => {
     expect(() =>
