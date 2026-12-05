@@ -11,6 +11,7 @@ import { NativeRaceStory } from "@/components/f1/NativeRaceStory";
 import { NativeStartingGrid } from "@/components/f1/NativeStartingGrid";
 import { NativeStandings } from "@/components/f1/NativeStandings";
 import { NativeSessionData } from "@/components/f1/NativeSessionData";
+import { NativeGraphs } from "@/components/f1/NativeGraphs";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
   head: ({ params }) => {
@@ -106,7 +107,9 @@ function ViewPage() {
           <NativeStartingGrid season={Number(season)} track={track} cat={cat} />
         ) : view === "standings" || view === "progress" ? (
           <NativeStandings season={Number(season)} />
-        ) : ["quali-results", "data", "graphs", "practice"].includes(view) ? (
+        ) : view === "graphs" ? (
+          <NativeGraphs cat={cat} />
+        ) : ["quali-results", "data", "practice"].includes(view) ? (
           <NativeSessionData season={Number(season)} track={track} cat={cat} view={view} />
         ) : (
           <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">

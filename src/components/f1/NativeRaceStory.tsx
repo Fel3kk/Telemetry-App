@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { fetchSessions, trackSlug, type Session } from "@/lib/f1-shell";
+import { useMemo } from "react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { trackSlug } from "@/lib/f1-shell";
+import { useWeekendTelemetry } from "./WeekendTelemetryContext";
 
 type Props = { season: number; track: string; cat?: string };
 
@@ -18,25 +19,7 @@ function isDnf(entry: any) {
 }
 
 export function NativeRaceStory({ season, track, cat }: Props) {
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    fetchSessions(season)
-      .then((rows) => {
-        if (!cancelled) setSessions(rows);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(cause?.message || "Failed to load race story");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [season]);
+  const { weekendSessions: sessions, loading, error } = useWeekendTelemetry();
 
   const session = useMemo(() => {
     const weekend = sessions.filter((row) => trackSlug(row.track_name) === track);
@@ -54,6 +37,21 @@ export function NativeRaceStory({ season, track, cat }: Props) {
   }
 
   const positionHistory = [...story.position_history].sort((a: any, b: any) => Number(a.lap) - Number(b.lap));
+  const pitLaps = new Set<number>();
+  (Array.isArray(session.stints) ? session.stints : []).forEach((stint: any, index: number, stints: any[]) => {
+    if (index < stints.length - 1) {
+      const pitLap = Number(stint.end_lap ?? stint.endLap);
+      if (pitLap > 0) pitLaps.add(pitLap);
+    }
+  });
+  const positionChartData = positionHistory.map((point: any) => {
+    const row: Record<string, any> = { lap: point.lap, player: point.position };
+    (story.podium || []).forEach((podium: any, index: number) => {
+      const pointForLap = (podium.history || []).find((historyPoint: any) => Number(historyPoint.lap) === Number(point.lap));
+      if (pointForLap) row[`rival${index + 1}`] = pointForLap.position;
+    });
+    return row;
+  });
   const start = positionHistory[0]?.position;
   const finish = positionHistory[positionHistory.length - 1]?.position;
   const gained = start != null && finish != null ? Number(start) - Number(finish) : 0;
@@ -94,12 +92,16 @@ export function NativeRaceStory({ season, track, cat }: Props) {
         <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Position timeline</h2>
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={positionHistory} margin={{ top: 8, right: 8, bottom: 8, left: -18 }}>
+            <LineChart data={positionChartData} margin={{ top: 8, right: 8, bottom: 8, left: -18 }}>
               <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
+              {[...pitLaps].map((lap) => <ReferenceLine key={`pit-${lap}`} x={lap} stroke="#60a5fa" strokeDasharray="5 5" label={{ value: "PIT", fill: "#60a5fa", fontSize: 9, position: "insideTop" }} />)}
               <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
               <YAxis reversed domain={[1, "dataMax"]} allowDecimals={false} tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(position) => `P${position}`} />
               <Tooltip labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`P${value}`, "Position"]} />
-              <Line type="stepAfter" dataKey="position" stroke="#ef4444" strokeWidth={3} dot={{ r: 3, fill: "#ef4444" }} activeDot={{ r: 5 }} />
+              <Line type="stepAfter" dataKey="player" name={story.player_name || "You"} stroke="#ef4444" strokeWidth={3} dot={{ r: 3, fill: "#ef4444" }} activeDot={{ r: 5 }} />
+              {(story.podium || []).map((podium: any, index: number) => (
+                <Line key={podium.name || index} type="stepAfter" dataKey={`rival${index + 1}`} name={podium.name || `P${index + 1}`} stroke={["#3b82f6", "#22c55e", "#eab308"][index]} strokeWidth={2} dot={false} connectNulls />
+              ))}
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -145,6 +147,30 @@ export function NativeRaceStory({ season, track, cat }: Props) {
                 <Bar dataKey="made" name="Overtakes made" stackId="combat" fill="#22c55e" radius={[3, 3, 0, 0]} />
                 <Bar dataKey="lost" name="Positions lost" stackId="combat" fill="#ef4444" radius={[3, 3, 0, 0]} />
               </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
+
+      {Array.isArray(story.pace_delta) && story.pace_delta.length > 0 && (
+        <section className="rounded-xl border border-border bg-card/50 p-4">
+          <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Pace delta vs field median</h2>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={story.pace_delta.map((point: any) => ({
+                  lap: point.lap,
+                  delta: Number(point.delta_ms ?? point.delta ?? 0) / (point.delta_ms != null ? 1000 : 1),
+                }))}
+                margin={{ top: 8, right: 8, bottom: 8, left: -18 }}
+              >
+                <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
+                <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+                <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(value) => `${value > 0 ? "+" : ""}${Number(value).toFixed(1)}s`} />
+                <Tooltip labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`${value > 0 ? "+" : ""}${Number(value).toFixed(3)}s`, "Vs median"]} />
+                <ReferenceLine y={0} stroke="#9ca3af" strokeDasharray="4 4" />
+                <Line type="monotone" dataKey="delta" stroke="#a78bfa" strokeWidth={2} dot={false} />
+              </LineChart>
             </ResponsiveContainer>
           </div>
         </section>

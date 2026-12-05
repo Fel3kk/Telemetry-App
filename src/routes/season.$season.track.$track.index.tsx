@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeftRight,
@@ -31,9 +31,6 @@ import {
   type TrackCardPreview as TrackCardPreviewData,
 } from "@/lib/track-card-previews";
 import {
-  fetchSessions,
-  loadCachedSessions,
-  cacheIsFresh,
   trackSlug,
   trackFlag,
   titleCaseTrack,
@@ -42,6 +39,7 @@ import {
 } from "@/lib/f1-shell";
 import { supabase } from "@/lib/supabase";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
+import { useWeekendTelemetry } from "@/components/f1/WeekendTelemetryContext";
 
 export const Route = createFileRoute("/season/$season/track/$track/")({
   head: ({ params }) => {
@@ -209,7 +207,7 @@ function TrackPage() {
   const { season, track } = Route.useParams();
   const { cat } = Route.useSearch();
   const seasonN = Number(season);
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const { seasonSessions: sessions, removeSession } = useWeekendTelemetry();
   const [notes, setNotes] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(OPTIONS.map((o) => o.view));
@@ -228,18 +226,6 @@ function TrackPage() {
       /* ignore */
     }
   };
-
-  // Load cached sessions after mount to avoid SSR hydration mismatch.
-  // Paint navigation (season/round arrows) from cache before the first frame,
-  // then refresh from the network only when the cache is stale.
-  useLayoutEffect(() => {
-    const cached = loadCachedSessions();
-    if (cached) setSessions(cached);
-    if (cached && cacheIsFresh()) return;
-    fetchSessions()
-      .then(setSessions)
-      .catch(() => {});
-  }, [seasonN]);
 
   // Load persisted ordering
   useEffect(() => {
@@ -623,7 +609,7 @@ function TrackPage() {
                 (s) => Number(s.season) === seasonN && trackSlug(s.track_name) === trackSlug(track),
               )}
               onDeleted={(id) => {
-                setSessions((prev) => prev.filter((s) => s.id !== id));
+                removeSession(id);
                 clearSessionsCache();
               }}
             />

@@ -1,17 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { fetchSessions, trackSlug, type Session } from "@/lib/f1-shell";
+import { useMemo } from "react";
 import { canonicalTeam } from "@/lib/driver-identity";
+import { useWeekendTelemetry } from "./WeekendTelemetryContext";
 
 type Props = { season: number; track: string; cat?: string };
 
 export function NativeStartingGrid({ season, track, cat }: Props) {
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
-    fetchSessions(season).then((rows) => { if (!cancelled) setSessions(rows); }).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [season]);
+  const { weekendSessions: sessions, loading } = useWeekendTelemetry();
 
   const rows = useMemo(() => {
     const weekend = sessions.filter((row) => trackSlug(row.track_name) === track);
@@ -20,11 +14,15 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
       const quali = weekend.find((row) => row.category === "Qualifying" || row.category === "Sprint Shootout");
       const qualiResults = Array.isArray(quali?.results) ? quali.results : [];
       const qualiPositions = new Map(qualiResults.map((entry: any) => [String(entry.name).toUpperCase(), Number(entry.position)]));
+      const poleTime = lapTimeSeconds(qualiResults.find((entry: any) => Number(entry.position) === 1)?.best_lap);
       return [...race.race_story.starting_grid].sort((a: any, b: any) => Number(a.position) - Number(b.position)).map((entry: any) => {
         const name = String(entry.name || "").toUpperCase();
         const qualifyingPosition = qualiPositions.get(name);
         const penalty = qualifyingPosition != null && [...qualiPositions.entries()].some(([otherName, otherQuali]) => otherQuali > qualifyingPosition && weekendGridPosition(race.race_story.starting_grid, otherName) < Number(entry.position));
-        return { ...entry, name, team: canonicalTeam(entry.team), penalty };
+        const qualiEntry = qualiResults.find((row: any) => String(row.name).toUpperCase() === name);
+        const time = lapTimeSeconds(qualiEntry?.best_lap);
+        const gap = poleTime != null && time != null && Number(entry.position) > 1 ? `+${(time - poleTime).toFixed(3)}s` : "";
+        return { ...entry, name, team: canonicalTeam(entry.team), penalty, gap, tyre: entry.tyre || entry.compound || entry.tyre_compound };
       });
     }
 
@@ -43,7 +41,16 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
         grid.set(position, { position, name, team: canonicalTeam(entry.team), time: entry.best_lap || "", source: quali.session_type || quali.category });
       });
     });
-    return [...grid.values()].sort((a, b) => a.position - b.position);
+    const values = [...grid.values()].sort((a: any, b: any) => a.position - b.position);
+    const poleTime = lapTimeSeconds(values[0]?.time);
+    return values.map((entry: any) => {
+      const time = lapTimeSeconds(entry.time);
+      return {
+        ...entry,
+        gap: poleTime != null && time != null && entry.position > 1 ? `+${(time - poleTime).toFixed(3)}s` : "",
+        tyre: entry.tyre || entry.compound || entry.tyre_compound,
+      };
+    });
   }, [sessions, track, cat]);
 
   if (loading) return <div className="py-10 text-center text-sm text-muted-foreground">Loading starting grid...</div>;
@@ -78,9 +85,10 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
 }
 
 function GridDriver({ entry, side }: { entry: any; side: "left" | "right" }) {
+  const teamColor = teamAccent(entry.team);
   return (
     <div className={`relative min-h-16 rounded-lg border px-2.5 py-2 shadow-[0_8px_18px_-12px_rgba(0,0,0,.9)] ${side === "left" ? "mr-1" : "ml-1"}`}>
-      <div className="absolute inset-y-0 left-0 w-1 rounded-l-lg bg-primary" />
+      <div className="absolute inset-y-0 left-0 w-1 rounded-l-lg" style={{ backgroundColor: teamColor }} />
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-xs font-black sm:text-sm">
@@ -90,11 +98,36 @@ function GridDriver({ entry, side }: { entry: any; side: "left" | "right" }) {
         </div>
         {entry.penalty && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-bold text-amber-300">PEN</span>}
       </div>
-      {entry.time && <div className="mt-1 text-right font-mono text-[9px] text-muted-foreground">{entry.time}</div>}
+      <div className="mt-1 flex items-center justify-end gap-1.5">
+        {entry.tyre && <span className="rounded-full border border-border px-1.5 py-0.5 text-[8px] font-bold uppercase">{entry.tyre}</span>}
+        {entry.time && <span className="font-mono text-[9px] text-muted-foreground">{entry.time}</span>}
+        {entry.gap && <span className="font-mono text-[9px] text-amber-300">{entry.gap}</span>}
+      </div>
     </div>
   );
 }
 
+function teamAccent(team: unknown) {
+  const name = String(team || "").toLowerCase();
+  if (name.includes("red bull")) return "#3671c6";
+  if (name.includes("ferrari")) return "#e80020";
+  if (name.includes("mclaren")) return "#ff8700";
+  if (name.includes("mercedes")) return "#27f4d2";
+  if (name.includes("aston")) return "#229971";
+  if (name.includes("alpine")) return "#ff87bc";
+  if (name.includes("haas")) return "#b6babd";
+  if (name.includes("racing bulls") || name.includes("visa")) return "#6692ff";
+  if (name.includes("sauber") || name.includes("audi")) return "#52e252";
+  if (name.includes("williams")) return "#64c4ff";
+  return "#ef4444";
+}
+
 function weekendGridPosition(grid: any[], name: string) {
   return grid.find((entry: any) => String(entry.name).toUpperCase() === name)?.position ?? 99;
+}
+
+function lapTimeSeconds(value: unknown) {
+  const match = String(value || "").match(/(?:(\d+):)?(\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  return (match[1] ? Number(match[1]) * 60 : 0) + Number(match[2]);
 }
