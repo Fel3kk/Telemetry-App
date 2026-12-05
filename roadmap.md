@@ -1,14 +1,7 @@
-# Telemetry improvements
-- [x] Remove inaccurate live-speed readouts and memoize playback geometry/heatmap rendering without changing lap/delta calculations; physics, replay and cache regressions pass.
-- [x] Wire telemetry-first automatic constructors into native teammate comparisons, including custom summary identities; regression tests and desktop/mobile upload-fixture checks pass.
-- [ ] Remove manual Teams controls only after real-account constructor/H2H verification; blocked by unavailable app sign-in session.
-- [x] Fix legacy constructor aliases, telemetry-first lookup, and full-name/surname standings identities; seven helper regressions pass.
-- [x] Replace the shell comparison iframe with native lap/sector/fuel/four-tyre/ERS/damage/fault comparisons; load selected-session telemetry on demand without pruning data or modifying the database.
-- [x] Verify comparison charts, rival selection, pit/SC exclusion and mobile width with the retained Zandvoort upload (36 player laps, 21 rivals); real-account readback remains unavailable.
-- [x] Assess legacy removal: uploads, lap tables, graphs, race story and standings still require it; retain those features until native replacements are complete.
-- [x] Use recorded driver top speeds in lap-matched speed profiles and live delta, without setup sliders or setup-saving sections.
-- [x] Verify speed ingestion, cache invalidation, and playback (29 tests plus desktop/mobile Zandvoort playback; real account sign-in unavailable).
-- [x] Improve local corner detection and cyclic smoothing without replacing calibrated racing lines.
-- [x] Expand speed colors and add a compact estimated-speed legend.
-- [x] Verify physics, cache invalidation, and mobile/desktop playback with uploaded Q3 results (27 tests pass; signed-in flow unavailable).
-- [ ] Sector-time fitting waits on owner-calibrated sector locations; never assume equal-distance thirds.
+# Uploaded telemetry plan
+
+- [ ] Extract player and rival lap history, tyre wear, damage, fuel, ERS, pit status, positions, and race incidents from native packets.
+- [ ] Add the multi-format collapsible graphs suite with safety-car, pit, and fault overlays.
+- [ ] Polish starting-grid tyre colors and gaps; add championship tiebreakers, DNF badges, and team round allocations.
+- [ ] Show timestamped warnings, penalties, collisions, damage, and overtakes in Race Story.
+- [ ] Run focused tests and verify the affected screens in the preview.
