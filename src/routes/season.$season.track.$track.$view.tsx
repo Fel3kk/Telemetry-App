@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { appEmbedUrl, titleCaseTrack } from "@/lib/f1-shell";
+import { titleCaseTrack } from "@/lib/f1-shell";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
 import { QualifyingSimulation } from "@/components/f1/QualifyingSimulation";
 import { ErsMapEditor } from "@/components/f1/ErsMapEditor";
@@ -8,6 +7,10 @@ import { AiDebrief } from "@/components/f1/AiDebrief";
 import { SeasonStats } from "@/components/f1/SeasonStats";
 import { AllTimeRecordsPage } from "@/components/f1/AllTimeRecordsPage";
 import { TelemetryComparison } from "@/components/f1/TelemetryComparison";
+import { NativeRaceStory } from "@/components/f1/NativeRaceStory";
+import { NativeStartingGrid } from "@/components/f1/NativeStartingGrid";
+import { NativeStandings } from "@/components/f1/NativeStandings";
+import { NativeSessionData } from "@/components/f1/NativeSessionData";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
   head: ({ params }) => {
@@ -37,7 +40,6 @@ const LABELS: Record<string, string> = {
   "ers-map": "ERS Map",
   "ai-debrief": "AI Race Engineer",
   grid: "Starting Grid",
-  assignments: "Teams",
   "race-story": "Race Story",
   compare: "Telemetry Comparison",
   graphs: "Graphs",
@@ -45,39 +47,11 @@ const LABELS: Record<string, string> = {
   practice: "Practice",
 };
 
-const NATIVE_VIEWS = new Set([
-  "compare",
-  "quali-simulation",
-  "ers-map",
-  "ai-debrief",
-  "season-stats",
-  "records",
-]);
-
 function ViewPage() {
   const { season, track, view } = Route.useParams();
   const { cat } = Route.useSearch();
   const label = LABELS[view] ?? view;
   const trackDisplay = titleCaseTrack(track);
-  const src = appEmbedUrl({ season: Number(season), track, view, cat });
-  const [loading, setLoading] = useState(true);
-  const [slow, setSlow] = useState(false);
-
-  useEffect(() => {
-    if (NATIVE_VIEWS.has(view)) return;
-    setLoading(true);
-    setSlow(false);
-    const t = setTimeout(() => setSlow(true), 4000);
-    const onMsg = (e: MessageEvent) => {
-      if (e?.data && e.data.type === "f1-embed-ready") setLoading(false);
-    };
-    window.addEventListener("message", onMsg);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("message", onMsg);
-    };
-  }, [src, view]);
-
   if (view === "records") {
     return (
       <AllTimeRecordsPage
@@ -126,25 +100,17 @@ function ViewPage() {
           <SeasonStats season={Number(season)} />
         ) : view === "compare" ? (
           <TelemetryComparison season={Number(season)} track={track} cat={cat} />
+        ) : view === "race-story" ? (
+          <NativeRaceStory season={Number(season)} track={track} cat={cat} />
+        ) : view === "grid" ? (
+          <NativeStartingGrid season={Number(season)} track={track} cat={cat} />
+        ) : view === "standings" || view === "progress" ? (
+          <NativeStandings season={Number(season)} />
+        ) : ["quali-results", "data", "graphs", "practice"].includes(view) ? (
+          <NativeSessionData season={Number(season)} track={track} cat={cat} view={view} />
         ) : (
-          <div className="relative -mx-3 overflow-hidden rounded-none border-0 bg-transparent sm:mx-0 sm:rounded-lg sm:border sm:border-white/10 sm:bg-black/30">
-            {loading && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#0a0a0f]/90 backdrop-blur-sm">
-                <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/15 border-t-red-500" />
-                <div className="text-sm font-semibold text-white/80">Loading {label}…</div>
-                <div className="text-xs text-white/40">
-                  {slow
-                    ? "Fetching telemetry from the database (first load can take 10–15s)"
-                    : "Preparing charts and race data"}
-                </div>
-              </div>
-            )}
-            <iframe
-              key={src}
-              title={label}
-              src={src}
-              className="min-h-[70vh] w-full sm:min-h-[85vh]"
-            />
+          <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">
+            This view is not available in the native shell.
           </div>
         )}
       </ShellPage>

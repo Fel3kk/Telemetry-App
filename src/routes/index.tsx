@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Share2, Timer, Trophy, Upload } from "lucide-react";
 import {
-  appUploadUrl,
   fetchSessions,
   loadCachedSessions,
   cacheIsFresh,
@@ -21,15 +20,9 @@ import {
   type Session,
 } from "@/lib/f1-shell";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
+import { NativeUploadDialog } from "@/components/f1/NativeUploadDialog";
 import { shareSeasonStats } from "@/lib/share-stats";
 import { seasonSummary } from "@/lib/f1-stats";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -63,7 +56,6 @@ function MainPage() {
   const [loading, setLoading] = useState(!cached);
   const [err, setErr] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const uploadFrameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,27 +77,6 @@ function MainPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (
-        event.origin !== window.location.origin ||
-        event.source !== uploadFrameRef.current?.contentWindow ||
-        event.data?.type !== "f1-sessions-updated" ||
-        event.data?.reason !== "upload"
-      ) {
-        return;
-      }
-
-      setUploadOpen(false);
-      setErr(null);
-      fetchSessions()
-        .then(setSessions)
-        .catch((error) => setErr(String(error)));
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
   }, []);
 
   useEffect(() => {
@@ -251,23 +222,16 @@ function MainPage() {
           ))}
         </div>
       </ShellPage>
-      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-hidden p-4 sm:p-6">
-          <DialogHeader>
-            <DialogTitle>Upload telemetry</DialogTitle>
-            <DialogDescription>
-              Choose one or more original telemetry JSON files for Season {season}. The dashboard
-              refreshes after they save.
-            </DialogDescription>
-          </DialogHeader>
-          <iframe
-            ref={uploadFrameRef}
-            title="Upload telemetry files"
-            src={appUploadUrl(season)}
-            className="h-[220px] w-full rounded-md border border-border bg-background"
-          />
-        </DialogContent>
-      </Dialog>
+      <NativeUploadDialog
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        season={season}
+        onUploaded={(rows) => {
+          setUploadOpen(false);
+          setErr(null);
+          setSessions(rows);
+        }}
+      />
     </>
   );
 }

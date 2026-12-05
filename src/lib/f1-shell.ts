@@ -1,5 +1,5 @@
 // Client-side helpers for the F1 shell routes.
-// Reads sessions directly from the same telemetry_sessions table used by /app/script.js.
+// Reads sessions directly from the telemetry_sessions table used by the native React shell.
 
 export const SUPABASE_URL = "https://kbjjtiajugxvhoboqxwb.supabase.co";
 export const SUPABASE_ANON_KEY =
@@ -36,10 +36,22 @@ export function setSavedSeason(n: number) {
 
 const CACHE_KEY = "f1.sessions.cache.v1";
 const CACHE_TTL_MS = 15 * 1000;
+const SESSION_REQUESTS = new Map<string, Promise<Session[]>>();
+
+async function getActiveCareerKey(): Promise<string> {
+  if (typeof window === "undefined") return "server";
+  const { getActiveCareer } = await import("./career");
+  return getActiveCareer() || "none";
+}
 
 export function clearSessionsCache() {
   if (typeof window === "undefined") return;
-  try { window.localStorage.removeItem(CACHE_KEY); } catch {}
+  try {
+    window.localStorage.removeItem(CACHE_KEY);
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith("f1.sessions.cache.season."))
+      .forEach((key) => window.localStorage.removeItem(key));
+  } catch {}
 }
 
 export function loadCachedSessions(): Session[] | null {
@@ -78,25 +90,57 @@ export async function currentAccessToken(): Promise<string | null> {
 }
 
 export async function fetchSessions(season?: number): Promise<Session[]> {
+  const seasonKey = season == null ? "all" : String(season);
+  const careerKey = await getActiveCareerKey();
+  const seasonCacheKey = `f1.sessions.cache.season.${careerKey}.${seasonKey}`;
+  if (typeof window !== "undefined" && season != null) {
+    try {
+      const raw = window.localStorage.getItem(seasonCacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached.rows) && Date.now() - Number(cached.t) < CACHE_TTL_MS) {
+          return cached.rows as Session[];
+        }
+      }
+    } catch {}
+  }
+
+  const inflightKey = `${seasonKey}:${await getActiveCareerKey()}`;
+  const existing = SESSION_REQUESTS.get(inflightKey);
+  if (existing) return existing;
+
   const { getActiveCareer } = await import("./career");
   const career = getActiveCareer();
   const url = new URL(`${SUPABASE_URL}/rest/v1/telemetry_sessions`);
-  url.searchParams.set("select", "id,season,driver_name,track_name,category,session_type,finishing_pos,starting_pos,created_at,session_date,stints,race_story,career_slot");
+  url.searchParams.set("select", "id,season,driver_name,track_name,category,session_type,finishing_pos,starting_pos,created_at,session_date,lap_history,other_driver_lap_histories,starting_fuel,stints,results,race_story,career_slot");
   url.searchParams.set("order", "session_date.desc");
   if (season != null) url.searchParams.set("season", `eq.${season}`);
   if (career) url.searchParams.set("career_slot", `eq.${career}`);
   const token = await currentAccessToken();
-  const res = await fetch(url.toString(), {
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${token || SUPABASE_ANON_KEY}`,
-    },
-  });
-  if (!res.ok) throw new Error(`Failed to load telemetry sessions (${res.status})`);
-  const rows = await res.json();
-  const mapped = rows.map(mapTelemetrySession);
-  if (season == null && token) saveCachedSessions(mapped);
-  return mapped;
+  const request = (async () => {
+    const res = await fetch(url.toString(), {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token || SUPABASE_ANON_KEY}`,
+      },
+    });
+    if (!res.ok) throw new Error(`Failed to load telemetry sessions (${res.status})`);
+    const rows = await res.json();
+    const mapped = rows.map(mapTelemetrySession);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(seasonCacheKey, JSON.stringify({ t: Date.now(), rows: mapped }));
+      } catch {}
+      if (season == null && token) saveCachedSessions(mapped);
+    }
+    return mapped;
+  })();
+  SESSION_REQUESTS.set(inflightKey, request);
+  try {
+    return await request;
+  } finally {
+    SESSION_REQUESTS.delete(inflightKey);
+  }
 }
 
 // Count sessions per career slot (used by the career chooser page).
@@ -243,21 +287,6 @@ export function trackMapUrl(name: string) {
 }
 export function trackMapFallbackUrl(name: string) {
   return `${BASE}track-maps/${trackSlug(name)}.png`;
-}
-export function appEmbedUrl(params: { season: number; track: string; view: string; cat?: string }) {
-  const qp = new URLSearchParams();
-  qp.set("season", String(params.season));
-  qp.set("track", params.track);
-  qp.set("view", params.view);
-  if (params.cat) qp.set("cat", params.cat);
-  return `${BASE}app/embed.html?${qp.toString()}`;
-}
-export function appManageUrl() {
-  return `${BASE}app/embed.html`;
-}
-export function appUploadUrl(season: number) {
-  const qp = new URLSearchParams({ season: String(season), view: "upload" });
-  return `${BASE}app/embed.html?${qp.toString()}`;
 }
 
 const TRACK_FLAGS: Record<string, string> = {
