@@ -1,8 +1,11 @@
 import { isRaceResultSession, roundOrder, titleCaseTrack, trackSlug } from "@/lib/f1-shell";
-import { RACE_POINTS, SPRINT_POINTS, computeConstructorStandings, computeStandings } from "@/lib/f1-stats";
+import { computeConstructorStandings, computeStandings } from "@/lib/f1-stats";
 import { canonicalTeam } from "@/lib/driver-identity";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { DnfBadge } from "./DnfBadge";
+
+type ProgressRow = { round: string; [driver: string]: string | number };
 
 export function NativeStandings({ season }: { season: number }) {
   const { seasonSessions: sessions, loading, error } = useWeekendTelemetry();
@@ -21,30 +24,20 @@ export function NativeStandings({ season }: { season: number }) {
     });
   if (!drivers.length) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No race or sprint results for Season {season}.</div>;
 
-  const cumulative = new Map<string, number>();
-  const progressRows = [{ round: "Start", ...Object.fromEntries(drivers.map((driver) => [driver.name, 0])) }];
-  const positionRows = [{ round: "Start", ...Object.fromEntries(drivers.map((driver, index) => [driver.name, index + 1])) }];
-  scoringSessions.forEach((session, roundIndex) => {
-    const table = isRaceResultSession(session) === "Sprint" ? SPRINT_POINTS : RACE_POINTS;
-    (session.race_story?.classification || []).forEach((entry: any) => {
-      const name = String(entry.name || "").toUpperCase();
-      if (!name) return;
-      const status = String(entry.status || "").toUpperCase();
-      const dnf = entry.is_dnf === true || (status && !/FINISHED|ACTIVE/.test(status));
-      const position = Number(entry.position) || 0;
-      cumulative.set(name, (cumulative.get(name) || 0) + (dnf ? 0 : table[position] || 0));
-    });
-    const pointsRank = [...drivers].sort((a, b) => (cumulative.get(b.name) || 0) - (cumulative.get(a.name) || 0));
-    const pointsRow: Record<string, string | number> = { round: `R${roundIndex + 1}` };
-    const positionRow: Record<string, string | number> = { round: `R${roundIndex + 1}` };
+  const progressRows: ProgressRow[] = [{ round: "Start", ...Object.fromEntries(drivers.map((driver) => [driver.name, 0])) }];
+  const positionRows: ProgressRow[] = [{ round: "Start", ...Object.fromEntries(drivers.map((driver, index) => [driver.name, index + 1])) }];
+  scoringSessions.forEach((_session, roundIndex) => {
+    const pointsRank = computeStandings(scoringSessions.slice(0, roundIndex + 1));
+    const pointsRow: ProgressRow = { round: `R${roundIndex + 1}` };
+    const positionRow: ProgressRow = { round: `R${roundIndex + 1}` };
     pointsRank.forEach((driver, rankIndex) => {
-      pointsRow[driver.name] = cumulative.get(driver.name) || 0;
+      pointsRow[driver.name] = driver.points;
       positionRow[driver.name] = rankIndex + 1;
     });
     progressRows.push(pointsRow);
     positionRows.push(positionRow);
   });
-  const progressDrivers = [...drivers].sort((a, b) => b.points - a.points).slice(0, 8);
+  const progressDrivers = drivers.slice(0, 8);
   const progressColors = ["#ef4444", "#3b82f6", "#22c55e", "#eab308", "#a855f7", "#f97316", "#14b8a6", "#ec4899"];
 
   return (
@@ -69,10 +62,11 @@ export function NativeStandings({ season }: { season: number }) {
           <tbody>{drivers.map((driver, index) => {
             const positions = scoringSessions.map((session) => {
               const entry = (session.race_story?.classification || []).find((row: any) => String(row.name || "").toUpperCase() === driver.name);
-              if (!entry) return "—";
+              if (!entry) return { label: "—", team: "", status: "" };
               const status = String(entry.status || "").toUpperCase();
-              if (entry.is_dnf === true || (status && !/FINISHED|ACTIVE/.test(status))) return "DNF";
-              return entry.position ? `P${entry.position}` : "—";
+              const team = canonicalTeam(entry.team);
+              if (entry.is_dnf === true || (status && !/FINISHED|ACTIVE/.test(status))) return { label: "DNF", team, status };
+              return { label: entry.position ? `P${entry.position}` : "—", team, status };
             });
             const positionDelta = scoringSessions.reduce((total, session) => {
               const entry = (session.race_story?.classification || []).find((row: any) => String(row.name || "").toUpperCase() === driver.name);

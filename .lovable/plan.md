@@ -1,9 +1,18 @@
-# Qualifying simulation only
+# Uploaded telemetry plan only
 
-Earlier unfinished work is dropped at the user's request. Scope is limited to the uploaded curvature/speed modeling document.
+Earlier plans are dropped. Steps 1 and 2 are already complete and will not be rebuilt.
 
-- Curvature-derived 120-point speed profiles, two-pass braking/acceleration and official sector/lap timing.
-- Versioned device cache and owner-scoped account sync keyed by geometry, qualifying session and official timings.
-- Estimated speed/gear/pedals, optional speed heatmap, numbered apexes, instant scrubbing and 1×/2×/4× mobile controls.
+## Step 3
+- Use official compound colors on the starting grid.
+- Apply championship countback by wins, second places, third places, and subsequent finishes before any deterministic final ordering.
+- Polish DNF badges in standings and final classification.
+- Attribute constructors and displayed round teams to the constructor recorded for that round, including mid-season changes.
 
-Implemented and tested: 72 tests pass; isolated sample playback and desktop/384px/320px layouts checked. Applying the account-cache SQL upgrade and verifying a real saved session across devices require access to the existing external database and a signed-in account.
+## Step 4
+- Build color-coded warning, penalty, collision, and mechanical-fault cards with recorded lap and timestamp.
+- Correlate incidents only with same-lap damage changes and measured lap-time differences; preserve missing values.
+- Add team-colored driver badges and evidence-based pit-lane/on-track labels to the overtake timeline.
+
+## Verification
+- Add focused tests for countback, round-specific constructor allocation, incident correlation, and missing-data handling.
+- Run the full test suite, clear existing type errors, and inspect affected screens with representative saved-session fixtures.

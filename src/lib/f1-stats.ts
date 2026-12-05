@@ -96,6 +96,8 @@ export type DriverStanding = {
   fastestLaps: number;
   gpStarts: number;
   sprintStarts: number;
+  /** Classified results by position: index 1 is wins, index 2 is second places. */
+  resultCounts: number[];
 };
 
 export type ConstructorStanding = {
@@ -104,7 +106,39 @@ export type ConstructorStanding = {
   wins: number;
   podiums: number;
   poles: number;
+  /** Combined team results by position, recorded against each round's constructor. */
+  resultCounts: number[];
 };
+
+function emptyDriverStanding(name: string, team = ""): DriverStanding {
+  return {
+    name,
+    team,
+    points: 0,
+    wins: 0,
+    raceWins: 0,
+    sprintWins: 0,
+    podiums: 0,
+    dnfs: 0,
+    gpPoles: 0,
+    sprintPoles: 0,
+    fastestLaps: 0,
+    gpStarts: 0,
+    sprintStarts: 0,
+    resultCounts: [],
+  };
+}
+
+function compareCountback(a: { points: number; wins: number; resultCounts: number[] }, b: { points: number; wins: number; resultCounts: number[] }): number {
+  const pointsOrWins = b.points - a.points || b.wins - a.wins;
+  if (pointsOrWins !== 0) return pointsOrWins;
+  const positions = Math.max(a.resultCounts.length, b.resultCounts.length);
+  for (let position = 2; position < positions; position += 1) {
+    const difference = (b.resultCounts[position] ?? 0) - (a.resultCounts[position] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
 
 // Championship standings for one season, scored from each race/sprint
 // classification (same points tables as the legacy standings view).
@@ -119,21 +153,7 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
     for (const e of classificationOf(s)) {
       const name = String(e?.name || "").toUpperCase();
       if (!name) continue;
-      const d = map.get(name) ?? {
-        name,
-        team: String(e?.team || ""),
-        points: 0,
-        wins: 0,
-        raceWins: 0,
-        sprintWins: 0,
-        podiums: 0,
-        dnfs: 0,
-        gpPoles: 0,
-        sprintPoles: 0,
-        fastestLaps: 0,
-        gpStarts: 0,
-        sprintStarts: 0,
-      };
+      const d = map.get(name) ?? emptyDriverStanding(name, String(e?.team || ""));
       if (e?.team) d.team = String(e.team);
       if (kind === "Sprint") d.sprintStarts += 1;
       else d.gpStarts += 1;
@@ -143,6 +163,7 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
         d.dnfs += 1;
       } else if (pos > 0) {
         d.points += table[pos] || 0;
+        d.resultCounts[pos] = (d.resultCounts[pos] ?? 0) + 1;
         if (pos === 1) {
           d.wins += 1;
           if (kind === "Sprint") d.sprintWins += 1;
@@ -163,21 +184,7 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
       pole?.name || (Number(s.starting_position) === 1 ? playerNameOf(s) : ""),
     ).toUpperCase();
     if (poleName) {
-      const d = map.get(poleName) ?? {
-        name: poleName,
-        team: String(pole?.team || ""),
-        points: 0,
-        wins: 0,
-        raceWins: 0,
-        sprintWins: 0,
-        podiums: 0,
-        dnfs: 0,
-        gpPoles: 0,
-        sprintPoles: 0,
-        fastestLaps: 0,
-        gpStarts: 0,
-        sprintStarts: 0,
-      };
+      const d = map.get(poleName) ?? emptyDriverStanding(poleName, String(pole?.team || ""));
       if (kind === "Sprint") d.sprintPoles += 1;
       else d.gpPoles += 1;
       map.set(poleName, d);
@@ -187,44 +194,56 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
       s.race_story?.fastest_lap?.name || (s.race_story?.player_fastest_lap ? playerNameOf(s) : ""),
     ).toUpperCase();
     if (kind === "Race" && fastestLapName) {
-      const d = map.get(fastestLapName) ?? {
-        name: fastestLapName,
-        team: "",
-        points: 0,
-        wins: 0,
-        raceWins: 0,
-        sprintWins: 0,
-        podiums: 0,
-        dnfs: 0,
-        gpPoles: 0,
-        sprintPoles: 0,
-        fastestLaps: 0,
-        gpStarts: 0,
-        sprintStarts: 0,
-      };
+      const d = map.get(fastestLapName) ?? emptyDriverStanding(fastestLapName);
       d.fastestLaps += 1;
       map.set(fastestLapName, d);
     }
   }
   return Array.from(map.values()).sort(
-    (a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name),
+    (a, b) => compareCountback(a, b) || a.name.localeCompare(b.name),
   );
 }
 
 export function computeConstructorStandings(sessions: Session[]): ConstructorStanding[] {
   const teams = new Map<string, ConstructorStanding>();
-  for (const driver of computeStandings(sessions)) {
-    const team = canonicalTeam(driver.team);
-    if (!team || team.toLowerCase() === "unassigned") continue;
-    const standing = teams.get(team) ?? { team, points: 0, wins: 0, podiums: 0, poles: 0 };
-    standing.points += driver.points;
-    standing.wins += driver.wins;
-    standing.podiums += driver.podiums;
-    standing.poles += driver.gpPoles + driver.sprintPoles;
-    teams.set(team, standing);
+  const scoring = sessions
+    .filter((session) => isRaceResultSession(session))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+
+  for (const session of scoring) {
+    const kind = isRaceResultSession(session);
+    const table = kind === "Sprint" ? SPRINT_POINTS : RACE_POINTS;
+    const classification = classificationOf(session);
+    for (const entry of classification) {
+      const team = canonicalTeam(entry?.team);
+      if (!team || team.toLowerCase() === "unassigned") continue;
+      const standing = teams.get(team) ?? { team, points: 0, wins: 0, podiums: 0, poles: 0, resultCounts: [] };
+      const position = Number(entry?.position) || 0;
+      if (!entryIsDnf(entry) && position > 0) {
+        standing.points += table[position] || 0;
+        standing.resultCounts[position] = (standing.resultCounts[position] ?? 0) + 1;
+        if (position === 1) standing.wins += 1;
+        if (position <= 3) standing.podiums += 1;
+      }
+      teams.set(team, standing);
+    }
+
+    const startingGrid: { name?: string; team?: string; position?: number }[] = Array.isArray(session.race_story?.starting_grid)
+      ? session.race_story.starting_grid
+      : [];
+    const pole = startingGrid.find((entry) => Number(entry.position) === 1);
+    const poleName = String(pole?.name || "").toUpperCase();
+    const poleResult = classification.find((entry: any) => String(entry?.name || "").toUpperCase() === poleName);
+    const poleTeam = canonicalTeam(pole?.team || poleResult?.team);
+    if (poleTeam && poleTeam.toLowerCase() !== "unassigned") {
+      const standing = teams.get(poleTeam) ?? { team: poleTeam, points: 0, wins: 0, podiums: 0, poles: 0, resultCounts: [] };
+      standing.poles += 1;
+      teams.set(poleTeam, standing);
+    }
   }
+
   return [...teams.values()].sort(
-    (a, b) => b.points - a.points || b.wins - a.wins || a.team.localeCompare(b.team),
+    (a, b) => compareCountback(a, b) || a.team.localeCompare(b.team),
   );
 }
 

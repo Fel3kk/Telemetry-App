@@ -16,6 +16,8 @@ export type Session = {
   starting_position: number | null;
   created_at: string;
   lap_history?: any[];
+  other_driver_lap_histories?: any[];
+  results?: any[];
   stints?: unknown[];
   session_info?: any;
   race_story?: any;

@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { trackSlug } from "@/lib/f1-shell";
+import { buildIncidentTimeline, buildOvertakeTimeline, type RaceIncident } from "@/lib/race-incidents";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
+import { DnfBadge } from "./DnfBadge";
+import { TeamBadge } from "./TeamBadge";
 
 type Props = { season: number; track: string; cat?: string };
 
@@ -58,19 +61,10 @@ export function NativeRaceStory({ season, track, cat }: Props) {
   const made = Array.isArray(story.overtakes_made) ? story.overtakes_made : [];
   const lost = Array.isArray(story.overtakes_suffered) ? story.overtakes_suffered : [];
   const classification = Array.isArray(story.classification) ? [...story.classification].sort((a: any, b: any) => (isDnf(a) ? 999 : Number(a.position) || 999) - (isDnf(b) ? 999 : Number(b.position) || 999)) : [];
-  const incidents = [
-    ...(Array.isArray(story.collisions) ? story.collisions : []),
-    ...(Array.isArray(story.incidents) ? story.incidents : []),
-    ...(Array.isArray(story.contacts) ? story.contacts : []),
-  ];
-  const stewardEvents = [
-    ...(Array.isArray(story.stewards) ? story.stewards : []),
-    ...(Array.isArray(story.warnings) ? story.warnings : []),
-    ...(Array.isArray(story.track_limit_warnings) ? story.track_limit_warnings : []),
-    ...(Array.isArray(story.penalties) ? story.penalties : []),
-  ];
   const laps = Array.isArray(session.lap_history) ? session.lap_history : [];
   const damaged = laps.filter((lap: any) => lap?.damage && Object.values(lap.damage).some((value) => typeof value === "number" && value > 0));
+  const incidentTimeline = buildIncidentTimeline(story, laps);
+  const overtakeTimeline = buildOvertakeTimeline(story, laps);
 
   return (
     <div className="space-y-4">

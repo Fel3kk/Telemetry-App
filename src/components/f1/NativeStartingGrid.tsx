@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import { canonicalTeam } from "@/lib/driver-identity";
+import { trackSlug, type Session } from "@/lib/f1-shell";
+import { teamAccent } from "@/lib/team-accent";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
 
 type Props = { season: number; track: string; cat?: string };
@@ -99,7 +101,7 @@ function GridDriver({ entry, side }: { entry: any; side: "left" | "right" }) {
         {entry.penalty && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-bold text-amber-300">PEN</span>}
       </div>
       <div className="mt-1 flex items-center justify-end gap-1.5">
-        {entry.tyre && <span className="rounded-full border border-border px-1.5 py-0.5 text-[8px] font-bold uppercase">{entry.tyre}</span>}
+        {entry.tyre && <span className={`rounded-full border px-1.5 py-0.5 text-[8px] font-bold uppercase ${compoundClass(entry.tyre)}`}>{compoundLabel(entry.tyre)}</span>}
         {entry.time && <span className="font-mono text-[9px] text-muted-foreground">{entry.time}</span>}
         {entry.gap && <span className="font-mono text-[9px] text-amber-300">{entry.gap}</span>}
       </div>
@@ -107,19 +109,22 @@ function GridDriver({ entry, side }: { entry: any; side: "left" | "right" }) {
   );
 }
 
-function teamAccent(team: unknown) {
-  const name = String(team || "").toLowerCase();
-  if (name.includes("red bull")) return "#3671c6";
-  if (name.includes("ferrari")) return "#e80020";
-  if (name.includes("mclaren")) return "#ff8700";
-  if (name.includes("mercedes")) return "#27f4d2";
-  if (name.includes("aston")) return "#229971";
-  if (name.includes("alpine")) return "#ff87bc";
-  if (name.includes("haas")) return "#b6babd";
-  if (name.includes("racing bulls") || name.includes("visa")) return "#6692ff";
-  if (name.includes("sauber") || name.includes("audi")) return "#52e252";
-  if (name.includes("williams")) return "#64c4ff";
-  return "#ef4444";
+function compoundLabel(compound: unknown): string {
+  const numeric = Number(compound);
+  if (Number.isFinite(numeric) && numeric >= 16 && numeric <= 20) {
+    return ["Soft", "Medium", "Hard", "Intermediate", "Wet"][numeric - 16] ?? String(compound);
+  }
+  return String(compound);
+}
+
+function compoundClass(compound: unknown): string {
+  const label = compoundLabel(compound).toLowerCase();
+  if (label.includes("soft")) return "border-tyre-soft/70 bg-tyre-soft/10 text-tyre-soft";
+  if (label.includes("medium")) return "border-tyre-medium/70 bg-tyre-medium/10 text-tyre-medium";
+  if (label.includes("hard")) return "border-tyre-hard/70 bg-tyre-hard/10 text-tyre-hard";
+  if (label.includes("inter")) return "border-tyre-intermediate/70 bg-tyre-intermediate/10 text-tyre-intermediate";
+  if (label.includes("wet")) return "border-tyre-wet/70 bg-tyre-wet/10 text-tyre-wet";
+  return "border-border text-muted-foreground";
 }
 
 function weekendGridPosition(grid: any[], name: string) {

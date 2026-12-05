@@ -253,6 +253,7 @@ describe("constructor career profiles", () => {
       wins: 1,
       podiums: 2,
       poles: 1,
+      resultCounts: [0, 1, 1],
     });
 
     const profiles = allTimeConstructorProfiles(sessions, new Map([["Williams", 2]]));
@@ -314,5 +315,69 @@ describe("constructor career profiles", () => {
         false,
       );
     });
+  });
+});
+
+describe("championship countback and round allocations", () => {
+  const race = (id: string, created_at: string, classification: any[]): Session =>
+    makeSession({ id, created_at, session_type: "Race", race_story: { classification } });
+
+  test("equal points and wins are decided by second places and then subsequent finishes", () => {
+    const standings = computeStandings([
+      race("r1", "2026-01-01", [
+        { name: "ALICE", position: 1, status: "FINISHED" },
+        { name: "BOB", position: 7, status: "FINISHED" },
+      ]),
+      race("r2", "2026-01-02", [
+        { name: "ALICE", position: 6, status: "FINISHED" },
+        { name: "BOB", position: 9, status: "FINISHED" },
+      ]),
+    ]);
+
+    assert.equal(standings[0]?.points, 33);
+    assert.equal(standings[1]?.points, 33);
+    assert.equal(standings[0]?.wins, 1);
+    assert.equal(standings[0]?.name, "ALICE");
+    assert.equal(standings[0]?.resultCounts[6], 1);
+  });
+
+  test("a second place beats lower finishes when points and wins are equal", () => {
+    const standings = computeStandings([
+      race("r1", "2026-01-01", [
+        { name: "ALICE", position: 2, status: "FINISHED" },
+        { name: "BOB", position: 3, status: "FINISHED" },
+      ]),
+      race("r2", "2026-01-02", [
+        { name: "ALICE", position: 11, status: "FINISHED" },
+        { name: "BOB", position: 10, status: "FINISHED" },
+      ]),
+      race("r3", "2026-01-03", [
+        { name: "ALICE", position: 11, status: "FINISHED" },
+        { name: "BOB", position: 9, status: "FINISHED" },
+      ]),
+    ]);
+
+    assert.equal(standings[0]?.points, 18);
+    assert.equal(standings[1]?.points, 18);
+    assert.equal(standings[0]?.wins, 0);
+    assert.equal(standings[0]?.name, "ALICE");
+    assert.equal(standings[0]?.resultCounts[2], 1);
+  });
+
+  test("constructor points stay with the team recorded in each round after a seat change", () => {
+    const constructors = computeConstructorStandings([
+      race("r1", "2026-01-01", [
+        { name: "ALICE", team: "Williams", position: 1, status: "FINISHED" },
+        { name: "BOB", team: "Williams", position: 2, status: "FINISHED" },
+      ]),
+      race("r2", "2026-01-02", [
+        { name: "ALICE", team: "Ferrari", position: 1, status: "FINISHED" },
+        { name: "CAROL", team: "Ferrari", position: 2, status: "FINISHED" },
+        { name: "BOB", team: "Williams", position: 3, status: "FINISHED" },
+      ]),
+    ]);
+
+    assert.equal(constructors.find((constructor) => constructor.team === "Williams")?.points, 58);
+    assert.equal(constructors.find((constructor) => constructor.team === "Ferrari")?.points, 43);
   });
 });
