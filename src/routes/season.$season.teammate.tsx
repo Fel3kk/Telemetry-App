@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, titleCaseTrack, currentAccessToken } from "@/lib/f1-shell";
 import { getActiveCareer } from "@/lib/career";
+import { matchingIdentity, seasonTeamGroups } from "@/lib/season-teams";
+import { driverMatches } from "@/lib/driver-identity";
 
 const COLLAPSED_KEY = "f1.h2h.collapsed";
 function loadCollapsed(): Set<string> {
@@ -33,6 +35,7 @@ type FullSession = {
   finishing_pos?: number | null;
   results?: { name: string; position: any; best_lap?: string; team?: string }[];
   session_date?: string;
+  race_story?: { player_name?: string; player_team?: string; classification?: { name: string; team?: string }[]; starting_grid?: { name: string; team?: string }[] };
 };
 type Team = { driver_name: string; team: string };
 
@@ -66,7 +69,7 @@ function TeammatePage() {
     const careerFilter = career ? `&career_slot=eq.${encodeURIComponent(career)}` : "";
     Promise.all([
       sbFetch<FullSession[]>(
-        `telemetry_sessions?select=id,season,driver_name,track_name,category,starting_pos,finishing_pos,results,session_date&season=eq.${seasonN}${careerFilter}&order=session_date.asc`,
+        `telemetry_sessions?select=id,season,driver_name,track_name,category,starting_pos,finishing_pos,results,race_story,session_date&season=eq.${seasonN}${careerFilter}&order=session_date.asc`,
       ),
       sbFetch<Team[]>(`driver_teams?select=driver_name,team&season=eq.${seasonN}`),
     ])
@@ -80,55 +83,7 @@ function TeammatePage() {
     return () => { cancelled = true; };
   }, [seasonN]);
 
-  // Count how often each driver name appears in session results (uppercased)
-  const appearanceByDriver = useMemo(() => {
-    const c: Record<string, number> = {};
-    sessions.forEach((s) => {
-      (s.results || []).forEach((r) => {
-        const n = String(r.name || "").toUpperCase().trim();
-        if (!n) return;
-        c[n] = (c[n] || 0) + 1;
-      });
-    });
-    return c;
-  }, [sessions]);
-
-  // Group drivers by team, pick the 2 who actually race (most appearances)
-  const teamGroups = useMemo(() => {
-    const canonicalTeam = (t: string) =>
-      String(t)
-        .trim()
-        .replace(/[\s\-_]*(?:19|20)?\d{2}\s*$/, "")
-        .trim();
-    const key = (t: string) => canonicalTeam(t).toLowerCase();
-    const label: Record<string, string> = {};
-    const g: Record<string, string[]> = {};
-    const add = (teamRaw: string | undefined, nameRaw: string | undefined) => {
-      const team = canonicalTeam(String(teamRaw || ""));
-      const name = String(nameRaw || "").toUpperCase().trim();
-      if (!team || !name) return;
-      const k = key(team);
-      label[k] = label[k] || team;
-      // A driver belongs to one team: remove from any other team first
-      Object.keys(g).forEach((o) => {
-        if (o !== k) g[o] = g[o].filter((n) => n !== name);
-      });
-      g[k] = g[k] || [];
-      if (!g[k].includes(name)) g[k].push(name);
-    };
-    // Teams from the uploaded session results first, manual assignments override
-    sessions.forEach((s) => (s.results || []).forEach((r) => add(r.team, r.name)));
-    teams.forEach((t) => add(t.team, t.driver_name));
-    return Object.entries(g)
-      .filter(([, ds]) => ds.length >= 2)
-      .map(([team, ds]) => {
-        const sorted = [...ds].sort(
-          (x, y) => (appearanceByDriver[y] || 0) - (appearanceByDriver[x] || 0),
-        );
-        return { team: label[team] || team, drivers: sorted.slice(0, 2) as [string, string] };
-      })
-      .sort((a, b) => a.team.localeCompare(b.team));
-  }, [teams, sessions, appearanceByDriver]);
+  const teamGroups = useMemo(() => seasonTeamGroups(sessions, teams), [sessions, teams]);
 
   const teamSplit = Math.ceil(teamGroups.length / 2);
   const teamColumns = [teamGroups.slice(0, teamSplit), teamGroups.slice(teamSplit)];
@@ -147,7 +102,7 @@ function TeammatePage() {
 
         {!loading && teamGroups.length === 0 && (
           <div className="rounded-lg border border-dashed border-white/15 p-8 text-center text-white/60">
-            No teams found in <code className="text-white/80">driver_teams</code> for season {season}.
+            No teammate pairs found in the uploaded results for season {season}.
           </div>
         )}
 
@@ -188,9 +143,9 @@ function TeamH2H({
       sA?: number | null; sB?: number | null;
     }> = {};
     const findPos = (s: FullSession, name: string): number | null => {
-      const r = (s.results || []).find(
-        (x) => String(x.name || "").toUpperCase().trim() === name,
-      );
+      const results = s.results || [];
+      const matched = matchingIdentity(name, results.map((x) => x.name));
+      const r = results.find((x) => String(x.name || "").toUpperCase().trim() === matched);
       if (!r) return null;
       const n = parseInt(String(r.position));
       return Number.isFinite(n) && n > 0 ? n : null;
@@ -206,12 +161,12 @@ function TeamH2H({
       if (cat === "race") {
         w.raceA = pa; w.raceB = pb;
         // Grid position doubles as quali result — fall back if quali missing
-        if (uploader === a && s.starting_pos != null && w.qA == null) w.qA = Number(s.starting_pos);
-        if (uploader === b && s.starting_pos != null && w.qB == null) w.qB = Number(s.starting_pos);
+        if (driverMatches(uploader, a) && s.starting_pos != null && w.qA == null) w.qA = Number(s.starting_pos);
+        if (driverMatches(uploader, b) && s.starting_pos != null && w.qB == null) w.qB = Number(s.starting_pos);
       } else if (cat === "sprint") {
         w.sA = pa; w.sB = pb;
-        if (uploader === a && s.starting_pos != null && w.sqA == null) w.sqA = Number(s.starting_pos);
-        if (uploader === b && s.starting_pos != null && w.sqB == null) w.sqB = Number(s.starting_pos);
+        if (driverMatches(uploader, a) && s.starting_pos != null && w.sqA == null) w.sqA = Number(s.starting_pos);
+        if (driverMatches(uploader, b) && s.starting_pos != null && w.sqB == null) w.sqB = Number(s.starting_pos);
       } else if (cat === "sprint shootout" || cat === "sprint qualifying") {
         if (pa != null) w.sqA = pa;
         if (pb != null) w.sqB = pb;

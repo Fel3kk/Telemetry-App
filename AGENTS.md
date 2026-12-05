@@ -14,6 +14,8 @@
 - Load AI debrief sessions through the tested browser query helper with explicit database-column aliases, so stored position names cannot diverge from analysis fields.
 - Keep legacy constructor lookup regression tests against the analyzer's actual helper code; explicit session seasons prevent cross-season fallback and grid-backfill contamination.
 - Resolve legacy constructors through the shared browser identity rules, preferring season telemetry over historical manual assignments; exact-first unambiguous surname matching prevents custom-upload duplicates without guessing between full names.
+- Native teammate grouping uses telemetry-first canonical constructor identities; manual assignments are only missing-data fallbacks to prevent stale overrides.
+- Native telemetry comparisons fetch a lightweight weekend list and only the selected owner-scoped session; pair measurements by recorded lap numbers and preserve missing values rather than inventing telemetry.
 - ERS touch input uses SVG coordinate transforms and rejects scrolling gestures; zoom scrolls the map rather than changing calibrated points.
 - Account track saves read back the owner-scoped row before confirming success, so a failed write cannot appear synced.
 - Solve qualifying speed estimates in pure physics helpers using recorded per-driver speed ceilings when available; cache versioned profiles by track, session, geometry, timings and speed provenance so changes invalidate deterministic playback.

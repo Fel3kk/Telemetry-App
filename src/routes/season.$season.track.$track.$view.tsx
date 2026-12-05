@@ -7,6 +7,7 @@ import { ErsMapEditor } from "@/components/f1/ErsMapEditor";
 import { AiDebrief } from "@/components/f1/AiDebrief";
 import { SeasonStats } from "@/components/f1/SeasonStats";
 import { AllTimeRecordsPage } from "@/components/f1/AllTimeRecordsPage";
+import { TelemetryComparison } from "@/components/f1/TelemetryComparison";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
   head: ({ params }) => {
@@ -38,13 +39,14 @@ const LABELS: Record<string, string> = {
   grid: "Starting Grid",
   assignments: "Teams",
   "race-story": "Race Story",
-  compare: "Compare Lap Times",
+  compare: "Telemetry Comparison",
   graphs: "Graphs",
   data: "Laps",
   practice: "Practice",
 };
 
 const NATIVE_VIEWS = new Set([
+  "compare",
   "quali-simulation",
   "ers-map",
   "ai-debrief",
@@ -122,6 +124,8 @@ function ViewPage() {
           <AiDebrief season={Number(season)} track={track} cat={cat} />
         ) : view === "season-stats" ? (
           <SeasonStats season={Number(season)} />
+        ) : view === "compare" ? (
+          <TelemetryComparison season={Number(season)} track={track} cat={cat} />
         ) : (
           <div className="relative -mx-3 overflow-hidden rounded-none border-0 bg-transparent sm:mx-0 sm:rounded-lg sm:border sm:border-white/10 sm:bg-black/30">
             {loading && (

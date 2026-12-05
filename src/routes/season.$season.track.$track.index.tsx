@@ -152,9 +152,9 @@ const OPTIONS: Opt[] = [
   },
   {
     view: "compare",
-    label: "Compare Lap Times",
+    label: "Telemetry Comparison",
     icon: ArrowLeftRight,
-    desc: "Compare your lap times against any driver",
+    desc: "Lap times, sectors, fuel, tyres, ERS and damage",
   },
   {
     view: "graphs",
