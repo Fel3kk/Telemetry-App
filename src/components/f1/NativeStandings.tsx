@@ -82,8 +82,8 @@ export function NativeStandings({ season }: { season: number }) {
                   <div className="text-[10px] uppercase text-muted-foreground">{canonicalTeam(driver.team) || "Unassigned"}</div>
                 </td>
                 {positions.map((position, roundIndex) => (
-                  <td key={`${roundIndex}-${position}`} className="border-l border-border/50 px-1 py-3 text-center font-mono text-xs font-bold">
-                    <span className={position === "DNF" ? "text-red-400" : position === "P1" ? "text-yellow-400" : position.startsWith("P") ? "text-foreground" : "text-muted-foreground"}>{position}</span>
+                  <td key={roundIndex} className="border-l border-border/50 px-1 py-3 text-center font-mono text-xs font-bold">
+                    <span className={position.label === "DNF" ? "text-red-400" : position.label === "P1" ? "text-yellow-400" : position.label.startsWith("P") ? "text-foreground" : "text-muted-foreground"}>{position.label === "DNF" ? <DnfBadge /> : position.label}</span>
                   </td>
                 ))}
                 <td className="border-l border-border/50 px-3 py-3 text-right text-lg font-black">{driver.points}</td>

@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { trackSlug } from "@/lib/f1-shell";
+import { selectTelemetrySession, sessionLaps, racePositionHistory } from "@/lib/native-session-view";
+import { adaptNativeLaps } from "@/lib/native-lap-telemetry";
+import { TelemetrySessionPicker } from "./TelemetrySessionPicker";
 import { buildIncidentTimeline, buildOvertakeTimeline, type RaceIncident } from "@/lib/race-incidents";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
 import { DnfBadge } from "./DnfBadge";
@@ -24,22 +26,14 @@ function isDnf(entry: any) {
 export function NativeRaceStory({ season, track, cat }: Props) {
   const { weekendSessions: sessions, loading, error } = useWeekendTelemetry();
 
-  const session = useMemo(() => {
-    const weekend = sessions.filter((row) => trackSlug(row.track_name) === track);
-    const exact = cat ? weekend.filter((row) => row.category === cat) : [];
-    return (exact.find((row) => row.category !== "Practice") || weekend.find((row) => row.category === "Race" || row.category === "Sprint") || weekend[0]);
-  }, [sessions, track, cat]);
-
-  if (loading) return <div className="py-10 text-center text-sm text-muted-foreground">Loading race story...</div>;
-  if (error) return <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>;
-  if (!session) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No race session uploaded for this weekend.</div>;
-
-  const story = session.race_story;
-  if (!story || !Array.isArray(story.position_history) || !story.position_history.length) {
-    return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No race timeline in this session. Re-upload the original race JSON or a race summary with rich race data.</div>;
-  }
-
-  const positionHistory = [...story.position_history].sort((a: any, b: any) => Number(a.lap) - Number(b.lap));
+  const [selectedId, setSelectedId] = useState<string>();
+  const session = useMemo(() => selectTelemetrySession(sessions, cat, selectedId), [sessions, cat, selectedId]);
+  const picker = <TelemetrySessionPicker sessions={sessions} selected={session} onSelect={setSelectedId} />;
+  if (loading && !sessions.length) return <div className="py-10 text-center text-sm text-muted-foreground">Loading race story…</div>;
+  if (error && !sessions.length) return picker;
+  if (!session) return <>{picker}<p className="py-8 text-center text-muted-foreground">No matching race session uploaded for this weekend.</p></>;
+  const story = session.race_story ?? {};
+  const positionHistory = racePositionHistory(session);
   const pitLaps = new Set<number>();
   (Array.isArray(session.stints) ? session.stints : []).forEach((stint: any, index: number, stints: any[]) => {
     if (index < stints.length - 1) {
@@ -55,19 +49,21 @@ export function NativeRaceStory({ season, track, cat }: Props) {
     });
     return row;
   });
-  const start = positionHistory[0]?.position;
-  const finish = positionHistory[positionHistory.length - 1]?.position;
+  const start = session.starting_position ?? positionHistory[0]?.position;
+  const finish = session.finishing_position ?? positionHistory[positionHistory.length - 1]?.position;
   const gained = start != null && finish != null ? Number(start) - Number(finish) : 0;
   const made = Array.isArray(story.overtakes_made) ? story.overtakes_made : [];
   const lost = Array.isArray(story.overtakes_suffered) ? story.overtakes_suffered : [];
-  const classification = Array.isArray(story.classification) ? [...story.classification].sort((a: any, b: any) => (isDnf(a) ? 999 : Number(a.position) || 999) - (isDnf(b) ? 999 : Number(b.position) || 999)) : [];
-  const laps = Array.isArray(session.lap_history) ? session.lap_history : [];
+  const classification = Array.isArray(story.classification ?? session.results) ? [...(story.classification ?? session.results)].sort((a: any, b: any) => (isDnf(a) ? 999 : Number(a.position) || 999) - (isDnf(b) ? 999 : Number(b.position) || 999)) : [];
+  const laps = sessionLaps(session);
+  const chartLaps = adaptNativeLaps(laps);
   const damaged = laps.filter((lap: any) => lap?.damage && Object.values(lap.damage).some((value) => typeof value === "number" && value > 0));
   const incidentTimeline = buildIncidentTimeline(story, laps);
   const overtakeTimeline = buildOvertakeTimeline(story, laps);
 
   return (
     <div className="space-y-4">
+      {picker}
       <section className="grid gap-3 sm:grid-cols-4">
         {[
           ["Start", start ? `P${start}` : "—"],
@@ -75,34 +71,34 @@ export function NativeRaceStory({ season, track, cat }: Props) {
           ["Positions", gained === 0 ? "—" : `${gained > 0 ? "+" : ""}${gained}`],
           ["Fastest lap", fmtLapTime(story.fastest_lap?.lap_time_ms ?? story.fastest_lap?.time_ms)],
         ].map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-card/60 p-4">
+          <div key={label} className="rounded-lg border border-border bg-card/60 p-4">
             <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</div>
             <div className="mt-1 text-2xl font-black">{value}</div>
           </div>
         ))}
       </section>
 
-      <section className="rounded-xl border border-border bg-card/50 p-4">
+      <section className="telemetry-sheet p-4">
         <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Position timeline</h2>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="telemetry-plot h-64 w-full">
+          {positionChartData.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No recorded position timeline in this saved session.</p> : <ResponsiveContainer width="100%" height="100%">
             <LineChart data={positionChartData} margin={{ top: 8, right: 8, bottom: 8, left: -18 }}>
-              <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
-              {[...pitLaps].map((lap) => <ReferenceLine key={`pit-${lap}`} x={lap} stroke="#60a5fa" strokeDasharray="5 5" label={{ value: "PIT", fill: "#60a5fa", fontSize: 9, position: "insideTop" }} />)}
-              <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
-              <YAxis reversed domain={[1, "dataMax"]} allowDecimals={false} tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(position) => `P${position}`} />
-              <Tooltip labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`P${value}`, "Position"]} />
-              <Line type="stepAfter" dataKey="player" name={story.player_name || "You"} stroke="#ef4444" strokeWidth={3} dot={{ r: 3, fill: "#ef4444" }} activeDot={{ r: 5 }} />
+              <CartesianGrid stroke="var(--telemetry-grid)" vertical={true} />
+              {[...pitLaps].map((lap) => <ReferenceLine key={`pit-${lap}`} x={lap} stroke="var(--telemetry-blue)" strokeDasharray="5 5" label={{ value: "PIT", fill: "var(--telemetry-blue)", fontSize: 9, position: "insideTop" }} />)}
+              <XAxis dataKey="lap" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+              <YAxis reversed domain={[1, "dataMax"]} allowDecimals={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(position) => `P${position}`} />
+              <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--telemetry-grid)", borderRadius: 4 }} labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`P${value}`, "Position"]} />
+              <Line isAnimationActive={false} type="stepAfter" dataKey="player" name={story.player_name || "You"} stroke="var(--replay-player)" strokeWidth={3} dot={{ r: 3, fill: "var(--replay-player)" }} activeDot={{ r: 5 }} />
               {(story.podium || []).map((podium: any, index: number) => (
-                <Line key={podium.name || index} type="stepAfter" dataKey={`rival${index + 1}`} name={podium.name || `P${index + 1}`} stroke={["#3b82f6", "#22c55e", "#eab308"][index]} strokeWidth={2} dot={false} connectNulls />
+                <Line isAnimationActive={false} key={podium.name || index} type="stepAfter" dataKey={`rival${index + 1}`} name={podium.name || `P${index + 1}`} stroke={["var(--telemetry-blue)", "var(--tyre-intermediate)", "var(--tyre-medium)"][index]} strokeWidth={2} dot={false} connectNulls />
               ))}
             </LineChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer>}
         </div>
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-border bg-card/50 p-4">
+        <section className="telemetry-sheet p-4">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Overtakes · Made</h2>
           {made.length ? made.map((event: any, index: number) => (
             <div key={index} className="flex justify-between border-b border-border/60 py-2 text-sm last:border-0">
@@ -111,7 +107,7 @@ export function NativeRaceStory({ season, track, cat }: Props) {
             </div>
           )) : <div className="text-sm text-muted-foreground">No overtakes recorded.</div>}
         </section>
-        <section className="rounded-xl border border-border bg-card/50 p-4">
+        <section className="telemetry-sheet p-4">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Overtakes · Conceded</h2>
           {lost.length ? lost.map((event: any, index: number) => (
             <div key={index} className="flex justify-between border-b border-border/60 py-2 text-sm last:border-0">
@@ -123,7 +119,7 @@ export function NativeRaceStory({ season, track, cat }: Props) {
       </div>
 
       {(made.length > 0 || lost.length > 0) && (
-        <section className="rounded-xl border border-border bg-card/50 p-4">
+        <section className="telemetry-sheet p-4">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Combat timeline</h2>
           <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -134,12 +130,12 @@ export function NativeRaceStory({ season, track, cat }: Props) {
                 ].sort((a, b) => a.lap - b.lap)}
                 margin={{ top: 8, right: 8, bottom: 8, left: -18 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
-                <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
-                <YAxis allowDecimals={false} tick={{ fill: "#9ca3af", fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="made" name="Overtakes made" stackId="combat" fill="#22c55e" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="lost" name="Positions lost" stackId="combat" fill="#ef4444" radius={[3, 3, 0, 0]} />
+                <CartesianGrid stroke="var(--telemetry-grid)" vertical={true} />
+                <XAxis dataKey="lap" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+                <YAxis allowDecimals={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--telemetry-grid)", borderRadius: 4 }} />
+                <Bar isAnimationActive={false} dataKey="made" name="Overtakes made" stackId="combat" fill="var(--tyre-intermediate)" radius={[3, 3, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="lost" name="Positions lost" stackId="combat" fill="var(--replay-player)" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -147,7 +143,7 @@ export function NativeRaceStory({ season, track, cat }: Props) {
       )}
 
       {Array.isArray(story.pace_delta) && story.pace_delta.length > 0 && (
-        <section className="rounded-xl border border-border bg-card/50 p-4">
+        <section className="telemetry-sheet p-4">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Pace delta vs field median</h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -158,12 +154,12 @@ export function NativeRaceStory({ season, track, cat }: Props) {
                 }))}
                 margin={{ top: 8, right: 8, bottom: 8, left: -18 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
-                <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
-                <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(value) => `${value > 0 ? "+" : ""}${Number(value).toFixed(1)}s`} />
-                <Tooltip labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`${value > 0 ? "+" : ""}${Number(value).toFixed(3)}s`, "Vs median"]} />
-                <ReferenceLine y={0} stroke="#9ca3af" strokeDasharray="4 4" />
-                <Line type="monotone" dataKey="delta" stroke="#a78bfa" strokeWidth={2} dot={false} />
+                <CartesianGrid stroke="var(--telemetry-grid)" vertical={true} />
+                <XAxis dataKey="lap" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+                <YAxis tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(value) => `${value > 0 ? "+" : ""}${Number(value).toFixed(1)}s`} />
+                <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--telemetry-grid)", borderRadius: 4 }} labelFormatter={(lap) => `Lap ${lap}`} formatter={(value: any) => [`${value > 0 ? "+" : ""}${Number(value).toFixed(3)}s`, "Vs median"]} />
+                <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="4 4" />
+                <Line isAnimationActive={false} type="monotone" dataKey="delta" stroke="var(--telemetry-violet)" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -171,48 +167,34 @@ export function NativeRaceStory({ season, track, cat }: Props) {
       )}
 
       {laps.length > 0 && (
-        <section className="rounded-xl border border-border bg-card/50 p-4">
+        <section className="telemetry-sheet p-4">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Lap telemetry</h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={laps.map((lap: any) => ({
-                  lap: lap.lap ?? lap["lap-number"] ?? 0,
-                  fuel: lap.fuel_kg ?? lap.fuel ?? null,
-                  ers: lap.ers ?? lap.ers_deployed ?? lap.ers_pct ?? null,
-                }))}
+                data={chartLaps.map((lap) => ({ lap: lap.lap, fuel: lap.fuel, ers: lap.ersRemaining }))}
                 margin={{ top: 8, right: 8, bottom: 8, left: -18 }}
               >
-                <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
-                <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
-                <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} />
-                <Tooltip labelFormatter={(lap) => `Lap ${lap}`} />
-                <Line type="monotone" dataKey="fuel" name="Fuel" stroke="#60a5fa" strokeWidth={2} dot={false} connectNulls />
-                <Line type="monotone" dataKey="ers" name="ERS" stroke="#22c55e" strokeWidth={2} dot={false} connectNulls />
+                <CartesianGrid stroke="var(--telemetry-grid)" vertical={true} />
+                <XAxis dataKey="lap" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+                <YAxis yAxisId="fuel" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
+                <YAxis yAxisId="ers" orientation="right" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
+                <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--telemetry-grid)", borderRadius: 4 }} labelFormatter={(lap) => `Lap ${lap}`} />
+                <Line isAnimationActive={false} yAxisId="fuel" type="monotone" dataKey="fuel" name="Fuel (kg)" stroke="var(--telemetry-blue)" strokeWidth={2} dot={false} connectNulls />
+                <Line isAnimationActive={false} yAxisId="ers" type="monotone" dataKey="ers" name="ERS remaining (MJ)" stroke="var(--tyre-intermediate)" strokeWidth={2} dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
         </section>
       )}
 
-      <section className="rounded-xl border border-border bg-card/50 p-4">
+      <section className="telemetry-sheet p-4">
         <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Collisions, incidents & stewards</h2>
-        {incidents.length === 0 && stewardEvents.length === 0 ? (
-          <div className="text-sm text-muted-foreground">No collision, warning or penalty events saved.</div>
-        ) : (
-          <div className="space-y-2">
-            {[...incidents.map((event: any) => ({ type: "Incident", event })), ...stewardEvents.map((event: any) => ({ type: "Stewards", event }))].map(({ type, event }: any, index: number) => (
-              <div key={index} className="grid grid-cols-[70px_70px_1fr] gap-2 border-b border-border/60 py-2 text-sm last:border-0">
-                <span className="font-bold text-amber-400">{type}</span>
-                <span className="text-muted-foreground">{event.lap != null ? `Lap ${event.lap}` : event.time || "—"}</span>
-                <span>{event.description || event.rival || event.driver || event.type || event.reason || event.warning || event.penalty || JSON.stringify(event)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        {incidentTimeline.length === 0 ? <p className="text-sm text-muted-foreground">No collision, warning or penalty events saved.</p> : <div className="divide-y divide-border">{incidentTimeline.map((event) => <div key={event.id} className="grid grid-cols-[60px_minmax(0,1fr)] gap-3 py-3 text-sm"><span className="font-mono text-muted-foreground">{event.lap == null ? "—" : `L${event.lap}`}</span><div><strong className={event.kind === "warning" ? "text-incident-warning" : event.kind === "mechanical" ? "text-incident-mechanical" : "text-incident-collision"}>{event.title}</strong><p className="mt-1 text-muted-foreground">{event.description}</p>{event.rival && <p className="text-xs">{event.rival}</p>}{event.damage.map((change) => <span key={change.part} className="mr-3 text-xs text-incident-mechanical">{change.part.replaceAll("_", " ")}: {change.fault ? "fault" : `+${change.delta?.toFixed(1)}%`}</span>)}</div></div>)}</div>}
+
       </section>
 
-      <section className="rounded-xl border border-border bg-card/50 p-4">
+      <section className="telemetry-sheet p-4">
         <h2 className="mb-3 text-sm font-bold uppercase tracking-widest">Damage correlation</h2>
         {damaged.length ? (
           <>
@@ -222,12 +204,12 @@ export function NativeRaceStory({ season, track, cat }: Props) {
                   data={damaged.map((lap: any) => ({ lap: lap.lap, ...lap.damage }))}
                   margin={{ top: 8, right: 8, bottom: 8, left: -18 }}
                 >
-                  <CartesianGrid stroke="rgba(255,255,255,.08)" strokeDasharray="3 3" />
-                  <XAxis dataKey="lap" tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
-                  <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} tickFormatter={(value) => `${value}%`} />
-                  <Tooltip labelFormatter={(lap) => `Lap ${lap}`} />
+                  <CartesianGrid stroke="var(--telemetry-grid)" vertical={true} />
+                  <XAxis dataKey="lap" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(lap) => `L${lap}`} />
+                  <YAxis tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(value) => `${value}%`} />
+                  <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--telemetry-grid)", borderRadius: 4 }} labelFormatter={(lap) => `Lap ${lap}`} />
                   {["fl_wing", "fr_wing", "rear_wing", "floor", "diffuser", "sidepod", "gearbox", "engine"].filter((part) => damaged.some((lap: any) => Number(lap.damage?.[part] || 0) > 0)).map((part, index) => (
-                    <Line key={part} type="monotone" dataKey={part} name={part.replaceAll("_", " ")} stroke={["#ef4444", "#f97316", "#eab308", "#a855f7", "#3b82f6", "#22c55e", "#ec4899", "#14b8a6"][index]} strokeWidth={2} dot={false} connectNulls />
+                    <Line isAnimationActive={false} key={part} type="monotone" dataKey={part} name={part.replaceAll("_", " ")} stroke={["var(--replay-player)", "var(--telemetry-orange)", "var(--tyre-medium)", "var(--telemetry-violet)", "var(--telemetry-blue)", "var(--tyre-intermediate)", "var(--incident-mechanical)", "var(--chart-2)"][index]} strokeWidth={2} dot={false} connectNulls />
                   ))}
                 </LineChart>
               </ResponsiveContainer>
@@ -247,7 +229,7 @@ export function NativeRaceStory({ season, track, cat }: Props) {
       </section>
 
       {classification.length > 0 && (
-        <section className="overflow-x-auto rounded-xl border border-border">
+        <section className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
             <thead className="bg-card text-xs uppercase text-muted-foreground"><tr><th className="px-3 py-2 text-left">Pos</th><th className="px-3 py-2 text-left">Driver</th><th className="px-3 py-2 text-left">Team</th><th className="px-3 py-2 text-left">Status</th></tr></thead>
             <tbody>{classification.map((entry: any, index: number) => (

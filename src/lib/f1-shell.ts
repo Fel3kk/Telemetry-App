@@ -39,6 +39,7 @@ export function setSavedSeason(n: number) {
 const CACHE_KEY = "f1.sessions.cache.v1";
 const CACHE_TTL_MS = 15 * 1000;
 const SESSION_REQUESTS = new Map<string, Promise<Session[]>>();
+const SESSION_MEMORY = new Map<string, { t: number; rows: Session[] }>();
 
 async function getActiveCareerKey(): Promise<string> {
   if (typeof window === "undefined") return "server";
@@ -47,6 +48,7 @@ async function getActiveCareerKey(): Promise<string> {
 }
 
 export function clearSessionsCache() {
+  SESSION_MEMORY.clear();
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(CACHE_KEY);
@@ -94,20 +96,10 @@ export async function currentAccessToken(): Promise<string | null> {
 export async function fetchSessions(season?: number): Promise<Session[]> {
   const seasonKey = season == null ? "all" : String(season);
   const careerKey = await getActiveCareerKey();
-  const seasonCacheKey = `f1.sessions.cache.season.${careerKey}.${seasonKey}`;
-  if (typeof window !== "undefined" && season != null) {
-    try {
-      const raw = window.localStorage.getItem(seasonCacheKey);
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (Array.isArray(cached.rows) && Date.now() - Number(cached.t) < CACHE_TTL_MS) {
-          return cached.rows as Session[];
-        }
-      }
-    } catch {}
-  }
-
-  const inflightKey = `${seasonKey}:${await getActiveCareerKey()}`;
+  const token = await currentAccessToken();
+  const inflightKey = `${seasonKey}:${careerKey}:${token ?? "anonymous"}`;
+  const cached = SESSION_MEMORY.get(inflightKey);
+  if (cached && Date.now() - cached.t < CACHE_TTL_MS) return cached.rows;
   const existing = SESSION_REQUESTS.get(inflightKey);
   if (existing) return existing;
 
@@ -118,7 +110,6 @@ export async function fetchSessions(season?: number): Promise<Session[]> {
   url.searchParams.set("order", "session_date.desc");
   if (season != null) url.searchParams.set("season", `eq.${season}`);
   if (career) url.searchParams.set("career_slot", `eq.${career}`);
-  const token = await currentAccessToken();
   const request = (async () => {
     const res = await fetch(url.toString(), {
       headers: {
@@ -129,12 +120,7 @@ export async function fetchSessions(season?: number): Promise<Session[]> {
     if (!res.ok) throw new Error(`Failed to load telemetry sessions (${res.status})`);
     const rows = await res.json();
     const mapped = rows.map(mapTelemetrySession);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(seasonCacheKey, JSON.stringify({ t: Date.now(), rows: mapped }));
-      } catch {}
-      if (season == null && token) saveCachedSessions(mapped);
-    }
+    SESSION_MEMORY.set(inflightKey, { t: Date.now(), rows: mapped });
     return mapped;
   })();
   SESSION_REQUESTS.set(inflightKey, request);

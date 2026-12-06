@@ -1,114 +1,92 @@
 import { useMemo, useState } from "react";
-import { trackSlug } from "@/lib/f1-shell";
+import { Button } from "@/components/ui/button";
+import { driverMatches } from "@/lib/driver-identity";
+import { canonicalTeam } from "@/lib/driver-identity";
+import { teamAccent } from "@/lib/team-accent";
+import { adaptNativeLaps } from "@/lib/native-lap-telemetry";
+import { formatTelemetryTime, lapSeconds, qualifyingSessions, selectTelemetrySession, sessionLaps, sessionResults } from "@/lib/native-session-view";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
+import { TelemetrySessionPicker } from "./TelemetrySessionPicker";
 
 type Props = { season: number; track: string; cat?: string; view: string };
 
-export function NativeSessionData({ season, track, cat, view }: Props) {
-  const { weekendSessions: sessions, loading } = useWeekendTelemetry();
+export function NativeSessionData({ cat, view }: Props) {
+  const { weekendSessions, loading, error } = useWeekendTelemetry();
   const [gapMode, setGapMode] = useState<"leader" | "next">("leader");
+  const [sectors, setSectors] = useState(false);
+  const [selectedId, setSelectedId] = useState<string>();
   const [raceDistance, setRaceDistance] = useState<25 | 50 | 100>(100);
+  const session = useMemo(() => selectTelemetrySession(weekendSessions, view === "practice" ? "Practice" : cat, selectedId), [weekendSessions, cat, selectedId, view]);
+  const segments = useMemo(() => qualifyingSessions(weekendSessions, cat), [weekendSessions, cat]);
+  const laps = useMemo(() => adaptNativeLaps(sessionLaps(session)), [session]);
+  const picker = <TelemetrySessionPicker sessions={weekendSessions} selected={session} onSelect={setSelectedId} />;
+  if (loading && !weekendSessions.length) return <div className="py-10 text-center text-sm text-muted-foreground">Loading session data…</div>;
+  if (error && !weekendSessions.length) return picker;
 
-  const weekend = useMemo(() => sessions.filter((row) => trackSlug(row.track_name) === track), [sessions, track]);
-  const session = useMemo(() => {
-    if (view === "quali-results") return weekend.find((row) => row.category === "Qualifying") || weekend.find((row) => row.category === "Sprint Shootout");
-    return cat ? weekend.find((row) => row.category === cat) || weekend[0] : weekend[0];
-  }, [weekend, cat, view]);
-
-  if (loading) return <div className="py-10 text-center text-sm text-muted-foreground">Loading session data...</div>;
-  if (!session) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No {view === "quali-results" ? "qualifying" : "session"} data uploaded for this weekend.</div>;
-
-  if (view === "quali-results") {
-    const results = [...(session.results || [])].sort((a: any, b: any) => Number(a.position) - Number(b.position));
-    const lapTimeToSeconds = (value: unknown) => {
-      const text = String(value || "");
-      const match = text.match(/(?:(\d+):)?(\d+(?:\.\d+)?)/);
-      return match ? (match[1] ? Number(match[1]) * 60 : 0) + Number(match[2]) : null;
-    };
-    const leader = lapTimeToSeconds(results.find((entry: any) => Number(entry.position) === 1)?.best_lap);
-    return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-end gap-1 rounded-lg border border-border bg-card/40 p-1">
-          <button onClick={() => setGapMode("leader")} className={`rounded-md px-3 py-1.5 text-xs font-bold ${gapMode === "leader" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Gap to leader</button>
-          <button onClick={() => setGapMode("next")} className={`rounded-md px-3 py-1.5 text-xs font-bold ${gapMode === "next" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Gap to next</button>
-        </div>
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-sm">
-            <thead className="bg-card text-[10px] uppercase text-muted-foreground"><tr><th className="px-3 py-2 text-left">Pos</th><th className="px-3 py-2 text-left">Driver</th><th className="px-3 py-2 text-left">Q1</th><th className="px-3 py-2 text-left">Q2</th><th className="px-3 py-2 text-left">Q3</th><th className="px-3 py-2 text-right">Best / Gap</th></tr></thead>
-            <tbody>{results.map((entry: any, index: number) => {
-              const seconds = lapTimeToSeconds(entry.best_lap);
-              const reference = gapMode === "leader" ? leader : lapTimeToSeconds(results[index - 1]?.best_lap);
-              const gap = seconds != null && reference != null && Number(entry.position) > (gapMode === "leader" ? 1 : 0) ? `+${(seconds - reference).toFixed(3)}s` : "—";
-              const compound = entry.tyre || entry.compound || entry.tyre_compound;
-              return (
-                <tr key={`${entry.name}-${index}`} className="border-t border-border/60">
-                  <td className="px-3 py-3 font-black text-primary">P{entry.position ?? "—"}</td>
-                  <td className="px-3 py-3 font-bold">{entry.name}</td>
-                  <td className="px-3 py-3 text-muted-foreground">{entry.q1 || "—"}{compound && <TyreBadge compound={compound} />}</td>
-                  <td className="px-3 py-3 text-muted-foreground">{entry.q2 || "—"}</td>
-                  <td className="px-3 py-3 text-muted-foreground">{entry.q3 || "—"}</td>
-                  <td className="px-3 py-3 text-right font-mono">{entry.best_lap || "—"} <span className="ml-1 text-xs text-amber-300">{gap}</span></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
+  if (view === "quali-results") return <div className="space-y-4">
+    <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex gap-1" role="group" aria-label="Qualifying gap reference">
+        <Button size="sm" variant={gapMode === "leader" ? "secondary" : "ghost"} onClick={() => setGapMode("leader")}>Gap to leader</Button>
+        <Button size="sm" variant={gapMode === "next" ? "secondary" : "ghost"} onClick={() => setGapMode("next")}>Gap to next</Button>
       </div>
-    );
-  }
-
-  function TyreBadge({ compound }: { compound: unknown }) {
-    const name = String(compound || "Unknown");
-    const color = /soft/i.test(name) ? "#ef4444" : /medium/i.test(name) ? "#eab308" : /hard/i.test(name) ? "#d1d5db" : /inter/i.test(name) ? "#22c55e" : /wet/i.test(name) ? "#3b82f6" : "#6b7280";
-    return <span className="ml-2 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold uppercase" style={{ backgroundColor: `${color}22`, color }}>{name}</span>;
-  }
-
-  const laps = Array.isArray(session.lap_history) ? session.lap_history : [];
-  if (view === "practice") {
-    const lapTimes = laps.map((lap: any) => {
-      const ms = Number((lap.lap_time_ms ?? lap.lap_time_in_ms ?? lap["lap-time-in-ms"]) || 0);
-      return ms > 0 ? ms / 1000 : null;
-    }).filter((value): value is number => value != null);
-    const mean = lapTimes.length ? lapTimes.reduce((sum, value) => sum + value, 0) / lapTimes.length : null;
-    const variance = lapTimes.length && mean != null ? lapTimes.reduce((sum, value) => sum + (value - mean) ** 2, 0) / lapTimes.length : null;
-    const consistency = variance != null ? Math.max(0, 100 - Math.sqrt(variance) * 4) : null;
-    const stints = Array.isArray(session.stints) ? session.stints : [];
-    return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2">
-          {([25, 50, 100] as const).map((distance) => (
-            <button key={distance} onClick={() => setRaceDistance(distance)} className={`rounded-lg border px-2 py-3 text-xs font-bold ${raceDistance === distance ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"}`}>
-              {distance}% race distance
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-border bg-card/50 p-4"><div className="text-[10px] uppercase text-muted-foreground">Preset</div><div className="mt-1 text-2xl font-black">{raceDistance}%</div></div>
-          <div className="rounded-xl border border-border bg-card/50 p-4"><div className="text-[10px] uppercase text-muted-foreground">Consistency</div><div className="mt-1 text-2xl font-black">{consistency == null ? "—" : `${consistency.toFixed(1)}%`}</div></div>
-          <div className="rounded-xl border border-border bg-card/50 p-4"><div className="text-[10px] uppercase text-muted-foreground">Stints</div><div className="mt-1 text-2xl font-black">{stints.length || "—"}</div></div>
-        </div>
-        {stints.length > 0 && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {stints.map((stint: any, index: number) => (
-              <div key={index} className="rounded-xl border border-border px-3 py-3">
-                <div className="flex items-center justify-between"><span className="font-bold">Stint {index + 1}</span><TyreBadge compound={stint.compound || stint.tyre || "Unknown"} /></div>
-                <div className="mt-1 text-xs text-muted-foreground">Laps {stint.start_lap ?? stint.startLap ?? "—"}–{stint.end_lap ?? stint.endLap ?? "—"}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (!laps.length) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No per-lap data was saved. Re-upload the original session JSON to enable laps and graph data.</div>;
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border">
-      <table className="w-full text-sm">
-        <thead className="bg-card text-[10px] uppercase text-muted-foreground"><tr><th className="px-3 py-2 text-left">Lap</th><th className="px-3 py-2 text-left">Lap time</th><th className="px-3 py-2 text-left">Fuel</th><th className="px-3 py-2 text-left">Tyre</th><th className="px-3 py-2 text-left">ERS</th></tr></thead>
-        <tbody>{laps.map((lap: any, index: number) => (
-          <tr key={index} className="border-t border-border/60"><td className="px-3 py-2 font-bold">{lap.lap ?? index + 1}</td><td className="px-3 py-2">{lap.lap_time || lap.lap_time_str || lap["lap-time-str"] || "—"}</td><td className="px-3 py-2 text-muted-foreground">{lap.fuel_kg != null ? `${lap.fuel_kg} kg` : "—"}</td><td className="px-3 py-2 text-muted-foreground">{lap.tyre || lap.compound || "—"}</td><td className="px-3 py-2 text-muted-foreground">{lap.ers != null ? lap.ers : lap.ers_deployed != null ? lap.ers_deployed : "—"}</td></tr>
-        ))}</tbody>
-      </table>
+      <Button size="sm" variant={sectors ? "secondary" : "outline"} aria-pressed={sectors} onClick={() => setSectors((value) => !value)}>Sector times</Button>
     </div>
-  );
+    {!segments.length && <p className="py-8 text-center text-muted-foreground">No qualifying sessions uploaded for this weekend.</p>}
+    <div className="quali-segments">
+      {segments.map((segment) => {
+        const results = sessionResults(segment);
+        const times = results.map((entry: any) => lapSeconds(entry.best_lap));
+        const rank = Number(segment.session_type?.match(/[123]/)?.[0] ?? 0);
+        return <section key={segment.id} className="min-w-0">
+          <h2 className="telemetry-section-heading">{segment.session_type || segment.category}<span>{results.length} drivers</span></h2>
+          <div className="telemetry-table-wrap">
+            <table className="telemetry-table quali-table">
+              <thead><tr><th className="w-9">Pos</th><th>Driver</th><th className="w-24 text-right">Best lap</th><th className="w-20 text-right">Gap</th></tr></thead>
+              <tbody>{results.map((entry: any, index: number) => {
+                const time = times[index];
+                const reference = gapMode === "leader" ? times[0] : times[index - 1];
+                const gap = time != null && reference != null && index > 0 ? `+${Math.max(0, time - reference).toFixed(3)}` : "—";
+                const player = entry.is_player === true || driverMatches(entry.name, segment.driver_name || "");
+                const eliminated = rank === 1 ? Number(entry.position) > 16 : rank === 2 && Number(entry.position) > 10;
+                return <tr key={`${entry.name}-${index}`} className={player ? "telemetry-player-row" : eliminated ? "telemetry-eliminated-row" : ""}>
+                  <td className="font-bold">{entry.position ?? "—"}</td>
+                  <td className="min-w-0"><div className="telemetry-driver" style={{ borderLeftColor: teamAccent(entry.team) }}><strong className="block break-words">{entry.name}</strong><span className="block truncate text-[10px] text-muted-foreground">{canonicalTeam(entry.team) || "Unassigned"}</span>{sectors && <span className="mt-1 block text-[10px] font-mono text-muted-foreground">{[entry.s1 ?? entry.sector1, entry.s2 ?? entry.sector2, entry.s3 ?? entry.sector3].map((value) => value ?? "—").join(" / ")}</span>}</div></td>
+                  <td className="text-right font-mono tabular-nums">{formatTelemetryTime(time ?? null)}{(entry.tyre || entry.compound) && <TyreBadge compound={entry.tyre || entry.compound} />}</td>
+                  <td className="text-right font-mono tabular-nums text-incident-warning">{gap}</td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+        </section>;
+      })}
+    </div>
+  </div>;
+
+  if (!session) return <>{picker}<p className="py-8 text-center text-muted-foreground">No matching saved session.</p></>;
+  if (view === "practice") {
+    const times = laps.flatMap((lap) => lap.lapTime == null ? [] : [lap.lapTime]);
+    const mean = times.length ? times.reduce((sum, value) => sum + value, 0) / times.length : null;
+    const variance = mean == null ? null : times.reduce((sum, value) => sum + (value - mean) ** 2, 0) / times.length;
+    const consistency = variance == null ? null : Math.max(0, 100 - Math.sqrt(variance) * 4);
+    return <div className="space-y-4">{picker}<div className="flex flex-wrap gap-2">{([25, 50, 100] as const).map((distance) => <Button key={distance} variant={raceDistance === distance ? "secondary" : "outline"} onClick={() => setRaceDistance(distance)}>{distance}% race distance</Button>)}</div><div className="flex flex-wrap gap-6 border-y border-border py-4"><div>Preset <strong>{raceDistance}%</strong></div><div>Consistency <strong>{consistency == null ? "—" : `${consistency.toFixed(1)}%`}</strong></div><div>Stints <strong>{session.stints?.length ?? "—"}</strong></div></div><LapTable laps={laps} raw={sessionLaps(session)} /></div>;
+  }
+  return <div className="space-y-4">{picker}<LapTable laps={laps} raw={sessionLaps(session)} /></div>;
+}
+
+function LapTable({ laps, raw }: { laps: ReturnType<typeof adaptNativeLaps>; raw: any[] }) {
+  const best = Math.min(...laps.flatMap((lap) => lap.lapTime != null && lap.lapTime > 0 ? [lap.lapTime] : []));
+  if (!laps.length) return <p className="py-8 text-center text-muted-foreground">This session contains results only; no per-lap measurements were saved.</p>;
+  return <div className="telemetry-table-wrap"><table className="telemetry-table min-w-[650px]"><thead><tr>{["Lap", "Lap time", "S1", "S2", "S3", "Tyre", "Wear", "Fuel", "ERS deployed"].map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{laps.map((lap) => {
+    const source = raw.find((row: any) => Number(row.lap ?? row["lap-number"]) === lap.lap);
+    const wear = [lap.fl, lap.fr, lap.rl, lap.rr];
+    const average = wear.every((value) => value != null) ? wear.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 4 : null;
+    return <tr key={lap.lap} className={lap.pitStatus > 0 ? "telemetry-pit-row" : ""}><td className="font-bold">{lap.lap}{lap.pitStatus > 0 && <span className="ml-2 text-[9px] text-telemetry-blue">PIT</span>}{lap.scStatus > 0 && <span className="ml-2 text-[9px] text-incident-warning">{lap.scStatus === 2 ? "VSC" : "SC"}</span>}</td><td className={`font-mono ${lap.lapTime === best ? "text-telemetry-violet font-bold" : ""}`}>{formatTelemetryTime(lap.lapTime)}</td>{[lap.s1, lap.s2, lap.s3].map((value, index) => <td key={index} className="font-mono text-muted-foreground">{value?.toFixed(3) ?? "—"}</td>)}<td><TyreBadge compound={source?.current_tyre_compound ?? source?.tyre ?? source?.compound} /></td><td className={average != null && average >= 80 ? "text-destructive" : average != null && average >= 60 ? "text-telemetry-orange" : "text-muted-foreground"}>{average?.toFixed(1) ?? "—"}{average == null ? "" : "%"}</td><td className="font-mono">{lap.fuel?.toFixed(2) ?? "—"}</td><td className="font-mono">{lap.ersDeploy == null ? "—" : `${lap.ersDeploy.toFixed(2)} MJ`}</td></tr>;
+  })}</tbody></table></div>;
+}
+
+function TyreBadge({ compound }: { compound: unknown }) {
+  const numeric = Number(compound);
+  const name = (numeric >= 16 && numeric <= 20 ? ["Soft", "Medium", "Hard", "Intermediate", "Wet"][numeric - 16] : String(compound ?? "")) || "—";
+  const key = /soft/i.test(name) ? "soft" : /medium/i.test(name) ? "medium" : /hard/i.test(name) ? "hard" : /inter/i.test(name) ? "intermediate" : /wet/i.test(name) ? "wet" : "unknown";
+  return <span className={`tyre-badge tyre-${key}`} title={name}>{name === "—" ? name : name.slice(0, 1)}</span>;
 }

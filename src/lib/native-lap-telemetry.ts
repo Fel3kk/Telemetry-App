@@ -84,9 +84,9 @@ export function adaptNativeLaps(laps: unknown): NativeLapData[] {
     const damage = read(raw, "damage", "car-damage-data", "car_damage_data") ?? {};
     const status = read(raw, "car-status-data", "car_status_data", "status") ?? {};
     const ers = read(raw, "ers", "ers-stats", "ers_stats") ?? {};
-    const mguk = energyMj(ers, ["ers_harvested_mguk_j", "mguk-harvested", "energy-harvested-mguk"], ["ers_harvested_mguk_mj", "mguk-harvested-mj"])
+    const mguk = energyMj(ers, ["ers_harvested_mguk_j", "ers-harv-mguk-j", "mguk-harvested", "energy-harvested-mguk"], ["ers_harvested_mguk_mj", "mguk-harvested-mj"])
       ?? energyMj(raw, ["ers_harvested_mguk_j", "mguk-harvested"], ["ers_harvested_mguk_mj", "mguk-harvested-mj"]);
-    const mguh = energyMj(ers, ["ers_harvested_mguh_j", "mguh-harvested", "energy-harvested-mguh"], ["ers_harvested_mguh_mj", "mguh-harvested-mj"])
+    const mguh = energyMj(ers, ["ers_harvested_mguh_j", "ers-harv-mguh-j", "mguh-harvested", "energy-harvested-mguh"], ["ers_harvested_mguh_mj", "mguh-harvested-mj"])
       ?? energyMj(raw, ["ers_harvested_mguh_j", "mguh-harvested"], ["ers_harvested_mguh_mj", "mguh-harvested-mj"]);
     const totalHarvest = energyMj(ers, ["ers_harvested_j", "ers-harvested-j", "energy-harvested"], ["ers_harvest_mj", "ers-harvested-mj", "energy-harvested-mj"])
       ?? energyMj(raw, ["ers_harvested_j", "ers-harvested-j", "ers_harvest"], ["ers_harvest_mj", "ers-harvested-mj"])
@@ -112,7 +112,7 @@ export function adaptNativeLaps(laps: unknown): NativeLapData[] {
       ersHarvestMguk: mguk,
       ersHarvestMguh: mguh,
       ersDeploy: energyMj(ers, ["ers_deployed_j", "ers-deployed-j", "ers-deployed", "energy-deployed"], ["ers_deployed_mj", "ers-deployed-mj"])
-        ?? energyMj(raw, ["ers_deployed_j", "ers_deploy_mj", "ers_deployed"], ["ers_deployed_mj", "ers_deploy_mj"]),
+        ?? energyMj(raw, ["ers_deployed_j", "ers_deployed"], ["ers_deployed_mj", "ers_deploy_mj"]),
       ersRemaining: energyMj(ers, ["ers_remaining_j", "ers-store-energy", "battery-energy"], ["ers_remaining_mj", "battery-mj"])
         ?? energyMj(raw, ["ers_remaining_j", "ers-store-energy"], ["ers_remaining_mj"]),
       position: numberAt(raw, "position", "track-position") ?? numberAt(status, "track-position", "position"),

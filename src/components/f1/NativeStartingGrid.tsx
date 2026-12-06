@@ -3,6 +3,7 @@ import { canonicalTeam } from "@/lib/driver-identity";
 import { trackSlug, type Session } from "@/lib/f1-shell";
 import { teamAccent } from "@/lib/team-accent";
 import { useWeekendTelemetry } from "./WeekendTelemetryContext";
+import { categoryKey, qualifyingSessions, sessionResults } from "@/lib/native-session-view";
 
 type Props = { season: number; track: string; cat?: string };
 
@@ -11,10 +12,11 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
 
   const rows = useMemo(() => {
     const weekend = sessions.filter((row) => trackSlug(row.track_name) === track);
-    const race = weekend.find((row) => row.race_story?.starting_grid?.length);
+    const target = cat === "Sprint" ? "sprint" : "race";
+    const race = weekend.find((row) => categoryKey(row.category) === target && row.race_story?.starting_grid?.length);
     if (race) {
-      const quali = weekend.find((row) => row.category === "Qualifying" || row.category === "Sprint Shootout");
-      const qualiResults = Array.isArray(quali?.results) ? quali.results : [];
+      const quali = qualifyingSessions(weekend, cat).at(-1);
+      const qualiResults = quali ? sessionResults(quali) : [];
       const qualiPositions = new Map(qualiResults.map((entry: any) => [String(entry.name).toUpperCase(), Number(entry.position)]));
       const poleTime = lapTimeSeconds(qualiResults.find((entry: any) => Number(entry.position) === 1)?.best_lap);
       return [...race.race_story.starting_grid].sort((a: any, b: any) => Number(a.position) - Number(b.position)).map((entry: any) => {
@@ -59,7 +61,7 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
   if (!rows.length) return <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">No starting grid available. Upload qualifying, sprint shootout or a race with lap-zero position data.</div>;
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-[linear-gradient(180deg,rgba(255,255,255,.025),transparent)] p-3 sm:p-5">
+    <div className="native-grid relative overflow-hidden rounded-lg border border-border p-3 sm:p-5">
       <div className="mb-3 flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
         <span>Grid formation</span>
         <span>{rows.length} cars</span>
@@ -79,7 +81,7 @@ export function NativeStartingGrid({ season, track, cat }: Props) {
             </div>
           );
         })}
-        <div className="mt-4 h-2 rounded-full border-y border-white/30 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,.85)_0_8px,rgba(255,255,255,.15)_8px_16px)] shadow-[0_0_18px_rgba(255,255,255,.12)]" />
+        <div className="native-grid-start" />
         <div className="mt-1 text-center text-[9px] font-bold uppercase tracking-[0.3em] text-muted-foreground">Start / Finish</div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { fetchSessions, trackSlug, type Session } from "@/lib/f1-shell";
+import { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef, type ReactNode } from "react";
+import { clearSessionsCache, fetchSessions, trackSlug, type Session } from "@/lib/f1-shell";
 
 type WeekendTelemetryValue = {
   seasonSessions: Session[];
@@ -25,25 +25,29 @@ export function WeekendTelemetryProvider({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadSessions() {
+  const requestId = useRef(0);
+  const loadSessions = useCallback(async (fresh = false) => {
+    const id = ++requestId.current;
+    if (fresh) clearSessionsCache();
     setLoading(true);
     setError(null);
     try {
       const sessions = await fetchSessions(season);
-      setSeasonSessions(sessions);
-    } catch (cause: any) {
-      setError(cause?.message || "Failed to load telemetry");
+      if (id === requestId.current) setSeasonSessions(sessions);
+    } catch (cause: unknown) {
+      if (id === requestId.current) setError(cause instanceof Error ? cause.message : "Failed to load telemetry");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }
+  }, [season]);
 
   useEffect(() => {
     void loadSessions();
-  }, [season]);
+    return () => { requestId.current += 1; };
+  }, [loadSessions]);
 
   const weekendSessions = useMemo(
-    () => seasonSessions.filter((session) => trackSlug(session.track_name) === track),
+    () => seasonSessions.filter((session) => trackSlug(session.track_name) === trackSlug(track)),
     [seasonSessions, track],
   );
 
@@ -54,7 +58,7 @@ export function WeekendTelemetryProvider({
       loading,
       error,
       removeSession: (id) => setSeasonSessions((current) => current.filter((session) => session.id !== id)),
-      refresh: loadSessions,
+      refresh: () => loadSessions(true),
     }}>
       {children}
     </WeekendTelemetryContext.Provider>

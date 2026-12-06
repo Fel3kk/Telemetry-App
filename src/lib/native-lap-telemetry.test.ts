@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { adaptNativeLaps } from "./native-lap-telemetry";
 
 describe("native lap graph adapter", () => {
+  it("reads logger harvest aliases and never treats MJ as joules", () => {
+    const [lap] = adaptNativeLaps([{ lap: 8, ers_deploy_mj: 3.5, "ers-stats": { "ers-harv-mguk-j": 1200000, "ers-harv-mguh-j": 800000 } }]);
+    expect(lap).toMatchObject({ lap: 8, ersDeploy: 3.5, ersHarvest: 2 });
+  });
   it("converts summary strings and joules without inventing missing values", () => {
     const [lap] = adaptNativeLaps([{
       lap: 4,

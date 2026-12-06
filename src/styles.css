@@ -51,6 +51,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-telemetry-blue: var(--telemetry-blue);
+  --color-telemetry-orange: var(--telemetry-orange);
+  --color-telemetry-violet: var(--telemetry-violet);
   --color-replay-player: var(--replay-player);
   --color-replay-rival: var(--replay-rival);
   --color-speed-braking: var(--speed-braking);
@@ -76,6 +79,12 @@
 }
 
 :root {
+  --telemetry-blue: oklch(0.74 0.14 250);
+  --telemetry-orange: oklch(0.76 0.17 55);
+  --telemetry-violet: oklch(0.72 0.17 305);
+  --telemetry-grid: oklch(0.8 0.01 285 / 22%);
+  --telemetry-sheet: oklch(0.2 0.006 285);
+  --telemetry-plot: oklch(0.17 0.006 285);
   --speed-map-slow: oklch(0.64 0.24 27);
   --speed-map-low: oklch(0.76 0.18 55);
   --speed-map-medium: oklch(0.86 0.17 95);
@@ -144,6 +153,9 @@
 }
 
 :root.light-theme {
+  --telemetry-grid: oklch(0.4 0.01 285 / 20%);
+  --telemetry-sheet: oklch(0.985 0.003 285);
+  --telemetry-plot: oklch(0.965 0.004 285);
   color-scheme: light;
   --background: oklch(0.985 0.003 285);
   --foreground: oklch(0.22 0.01 285);
@@ -269,4 +281,45 @@
     animation: none;
     opacity: 0.18;
   }
+}
+
+.telemetry-sheet {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--telemetry-grid);
+  border-radius: 6px;
+  background: var(--telemetry-sheet);
+}
+.telemetry-plot { background: var(--telemetry-plot); }
+.telemetry-sheet .recharts-text { font-family: "JetBrains Mono", monospace; }
+.telemetry-sheet .recharts-default-legend { padding-top: 8px !important; }
+.telemetry-session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.telemetry-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 14px; font-weight: 700; color: var(--replay-player); }
+.telemetry-section-heading span { color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
+.telemetry-table-wrap { overflow-x: auto; border: 1px solid var(--telemetry-grid); border-radius: 6px; }
+.telemetry-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.telemetry-table th { background: var(--secondary); color: var(--muted-foreground); text-transform: uppercase; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.telemetry-table th, .telemetry-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); }
+.telemetry-table th { text-align: left; }
+.telemetry-table th.text-right { text-align: right; }
+.telemetry-table tbody tr:last-child td { border-bottom: 0; }
+.telemetry-table tbody tr:hover { background: var(--accent); }
+.telemetry-player-row { background: color-mix(in oklch, var(--replay-player) 12%, transparent); }
+.telemetry-eliminated-row { background: color-mix(in oklch, var(--destructive) 6%, transparent); }
+.telemetry-pit-row { background: color-mix(in oklch, var(--telemetry-blue) 8%, transparent); }
+.telemetry-driver { border-left: 3px solid var(--muted-foreground); padding-left: 8px; }
+.quali-segments { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 20px; align-items: start; }
+.quali-table { table-layout: fixed; }
+.tyre-badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 6px; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; font-weight: 800; }
+.tyre-soft { color: var(--tyre-soft); }
+.tyre-medium { color: var(--tyre-medium); }
+.tyre-hard { color: var(--tyre-hard); }
+.tyre-intermediate { color: var(--tyre-intermediate); }
+.tyre-wet { color: var(--tyre-wet); }
+.tyre-unknown { color: var(--muted-foreground); }
+.native-grid { background: var(--telemetry-sheet); }
+.native-grid-start { height: 8px; margin-top: 16px; background: repeating-linear-gradient(90deg, var(--foreground) 0 8px, var(--secondary) 8px 16px); }
+@media (max-width: 639px) {
+  .quali-table th, .quali-table td { padding: 9px 5px; }
+  .quali-table { font-size: 11px; }
 }
