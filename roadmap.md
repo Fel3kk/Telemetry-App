@@ -1,7 +1,11 @@
 # Telemetry improvements
 - [x] Remove inaccurate live-speed readouts and memoize playback geometry/heatmap rendering without changing lap/delta calculations; physics, replay and cache regressions pass.
 - [x] Wire telemetry-first automatic constructors into native teammate comparisons, including custom summary identities; regression tests and desktop/mobile upload-fixture checks pass.
-- [ ] Remove manual Teams controls only after real-account constructor/H2H verification; blocked by unavailable app sign-in session.
+- [ ] Replace every remaining legacy iframe with native React views, retaining all Chart.js graphs and their existing appearance.
+- [ ] Move uploads into React with the complete player and AI telemetry payload unchanged.
+- [ ] Restrict telemetry reads to lightweight lists and selected-session details; do not prune captured telemetry or alter the database schema.
+- [ ] Remove manual Teams controls and legacy assets after native upload, analysis, standings, race story and graph verification.
+- [ ] Verify the complete native flow on desktop/mobile with retained upload fixtures; real-account sign-in remains unavailable.
 - [x] Fix legacy constructor aliases, telemetry-first lookup, and full-name/surname standings identities; seven helper regressions pass.
 - [x] Replace the shell comparison iframe with native lap/sector/fuel/four-tyre/ERS/damage/fault comparisons; load selected-session telemetry on demand without pruning data or modifying the database.
 - [x] Verify comparison charts, rival selection, pit/SC exclusion and mobile width with the retained Zandvoort upload (36 player laps, 21 rivals); real-account readback remains unavailable.
