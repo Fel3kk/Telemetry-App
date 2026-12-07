@@ -39,7 +39,7 @@ export function weekendSessionsQuery(season: number, track: string, career: stri
         career,
       ).order("session_date", { ascending: true });
       if (error) throw error;
-      return (data ?? []).map(mapSessionRow).filter((s) => trackSlug(s.track_name) === trackSlug(track));
+      return (data ?? []).map(mapSessionRow).filter((s: any) => trackSlug(s.track_name) === trackSlug(track));
     },
   });
 }
@@ -55,7 +55,7 @@ export function weekendAnalysisQuery(season: number, track: string, career: stri
         career,
       ).order("session_date", { ascending: true });
       if (error) throw error;
-      return (data ?? []).map(mapSessionRow).filter((s) => trackSlug(s.track_name) === trackSlug(track));
+      return (data ?? []).map(mapSessionRow).filter((s: any) => trackSlug(s.track_name) === trackSlug(track));
     },
   });
 }

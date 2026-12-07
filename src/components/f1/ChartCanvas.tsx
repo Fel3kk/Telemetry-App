@@ -24,7 +24,7 @@ const remap = (value: unknown) => typeof value === "string" ? palette[value] ?? 
 const polish: Plugin = {
   id: "nativeF1Polish",
   beforeInit(chart) {
-    const type = chart.config.type;
+    const type = (chart.config as any).type;
     for (const dataset of chart.data.datasets as any[]) {
       dataset.borderColor = remap(dataset.borderColor);
       dataset.backgroundColor = remap(dataset.backgroundColor);
@@ -54,7 +54,7 @@ const polish: Plugin = {
 Chart.register(polish);
 Chart.defaults.font.family = '"Titillium Web", "Segoe UI", system-ui, sans-serif';
 Chart.defaults.font.size = 12;
-Chart.defaults.font.weight = 500;
+Chart.defaults.font.weight = "500" as any;
 Chart.defaults.color = "#e7e7ec";
 Chart.defaults.borderColor = "rgba(255,255,255,0.065)";
 Chart.defaults.scale.grid.color = "rgba(255,255,255,0.065)";
@@ -64,8 +64,8 @@ Chart.defaults.scale.border.color = "rgba(255,255,255,0.16)";
 Chart.defaults.scale.ticks.color = "#858794";
 Chart.defaults.scale.ticks.padding = 8;
 Chart.defaults.scale.ticks.font = { family: '"JetBrains Mono", monospace', size: 10 };
-Chart.defaults.animation.duration = 420;
-Chart.defaults.animation.easing = "easeOutQuart";
+(Chart.defaults.animation as any).duration = 420;
+(Chart.defaults.animation as any).easing = "easeOutQuart";
 Object.assign(Chart.defaults.plugins.legend.labels, {
   color: "#e7e7ec", usePointStyle: true, pointStyle: "rectRounded", boxHeight: 8, padding: 14,
   font: { family: '"Titillium Web", sans-serif', size: 12, weight: 600 },
