@@ -1,4 +1,5 @@
-// Shared browser-side constructor and driver identity rules used by native views.
+// Same rules as public/app/identity.js (used by the embedded app); kept as a module so
+// React bundles never depend on that script having loaded.
 export const normalizeDriver = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
 
 export function driverMatches(a: unknown, b: unknown) {

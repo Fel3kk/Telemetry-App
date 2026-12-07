@@ -20,5 +20,3 @@
 - Account track saves read back the owner-scoped row before confirming success, so a failed write cannot appear synced.
 - Solve qualifying speed estimates in pure physics helpers using recorded per-driver speed ceilings when available; cache versioned profiles by track, session, geometry, timings and speed provenance so changes invalidate deterministic playback.
 - Analyze qualifying curvature on a periodic, meter-windowed derived curve without changing the published line; use sector constraints only with calibrated sector locations, never equal-distance thirds, to avoid inventing corner timing.
-- Native weekend views share category-aware session selection and lap adapters; show available classification independently of position traces to prevent summary uploads from hiding results.
-- Cache full session payloads only in memory, scoped to the active session token, career and season; avoid repeated synchronous browser-storage serialization of large telemetry while preserving all stored fields.

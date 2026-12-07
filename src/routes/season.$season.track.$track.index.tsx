@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeftRight,
@@ -21,6 +21,7 @@ import {
   Route as RouteIcon,
   Timer,
   Trophy,
+  Users,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +32,9 @@ import {
   type TrackCardPreview as TrackCardPreviewData,
 } from "@/lib/track-card-previews";
 import {
+  fetchSessions,
+  loadCachedSessions,
+  cacheIsFresh,
   trackSlug,
   trackFlag,
   titleCaseTrack,
@@ -39,7 +43,6 @@ import {
 } from "@/lib/f1-shell";
 import { supabase } from "@/lib/supabase";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
-import { useWeekendTelemetry } from "@/components/f1/WeekendTelemetryContext";
 
 export const Route = createFileRoute("/season/$season/track/$track/")({
   head: ({ params }) => {
@@ -84,7 +87,7 @@ const GROUPS = [
     id: "season",
     label: "Championship & Season",
     icon: Trophy,
-    views: ["standings", "season-stats", "records", "progress", "teammate"],
+    views: ["standings", "season-stats", "records", "progress", "assignments", "teammate"],
   },
 ] as const;
 type GroupId = (typeof GROUPS)[number]["id"];
@@ -140,6 +143,7 @@ const OPTIONS: Opt[] = [
     icon: Flag,
     desc: "Pole to the back row, weekend lineup",
   },
+  { view: "assignments", label: "Teams", icon: Users, desc: "Driver / constructor pairings" },
   {
     view: "race-story",
     label: "Race Story",
@@ -184,6 +188,7 @@ const ACCENTS: Record<string, string> = {
   "ers-map": "#22c55e",
   "ai-debrief": "#5ad1ff",
   grid: "#ff4646",
+  assignments: "#ff9c4f",
   "race-story": "#a78bfa",
   compare: "#5ad1ff",
   graphs: "#4bf09a",
@@ -207,7 +212,7 @@ function TrackPage() {
   const { season, track } = Route.useParams();
   const { cat } = Route.useSearch();
   const seasonN = Number(season);
-  const { seasonSessions: sessions, removeSession } = useWeekendTelemetry();
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [notes, setNotes] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [order, setOrder] = useState<string[]>(OPTIONS.map((o) => o.view));
@@ -226,6 +231,18 @@ function TrackPage() {
       /* ignore */
     }
   };
+
+  // Load cached sessions after mount to avoid SSR hydration mismatch.
+  // Paint navigation (season/round arrows) from cache before the first frame,
+  // then refresh from the network only when the cache is stale.
+  useLayoutEffect(() => {
+    const cached = loadCachedSessions();
+    if (cached) setSessions(cached);
+    if (cached && cacheIsFresh()) return;
+    fetchSessions()
+      .then(setSessions)
+      .catch(() => {});
+  }, [seasonN]);
 
   // Load persisted ordering
   useEffect(() => {
@@ -609,7 +626,7 @@ function TrackPage() {
                 (s) => Number(s.season) === seasonN && trackSlug(s.track_name) === trackSlug(track),
               )}
               onDeleted={(id) => {
-                removeSession(id);
+                setSessions((prev) => prev.filter((s) => s.id !== id));
                 clearSessionsCache();
               }}
             />
