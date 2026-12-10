@@ -31,6 +31,10 @@ type QualiSession = {
   results: QualiResult[];
 };
 const format = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0")}`;
+const mapPointAt = (svg: SVGSVGElement, clientX: number, clientY: number): Point => {
+  const box = svg.getBoundingClientRect();
+  return { x: (clientX - box.left) / box.width, y: (clientY - box.top) / box.height };
+};
 
 export function QualifyingSimulation({
   season,
@@ -50,6 +54,7 @@ export function QualifyingSimulation({
   const [speedMap, setSpeedMap] = useState(false);
   const [line, setLine] = useState<Point[]>([]);
   const [draft, setDraft] = useState<Point[]>([]);
+  const [linePointer, setLinePointer] = useState<Point | null>(null);
   const [editing, setEditing] = useState(false);
   const [image, setImage] = useState(trackMapUrl(track));
   const [imageFailed, setImageFailed] = useState(false);
@@ -105,6 +110,7 @@ export function QualifyingSimulation({
     setImage(trackMapUrl(track));
     setImageFailed(false);
     setEditing(false);
+    setLinePointer(null);
     setLine(sharedRacingLine(track));
     setLineMessage("");
     let live = true;
@@ -250,6 +256,7 @@ export function QualifyingSimulation({
     if (draft.length < 3) return;
     setLine(draft);
     setEditing(false);
+    setLinePointer(null);
     try {
       const ok = await saveTrackData("racing_line", trackSlug(track), draft);
       setLineMessage(
@@ -327,19 +334,17 @@ export function QualifyingSimulation({
           ) : (
             <svg
               viewBox="0 0 1080 608"
-              className={`absolute inset-0 h-full w-full ${editing ? "cursor-crosshair touch-manipulation" : "pointer-events-none"}`}
+              className={`absolute inset-0 h-full w-full ${editing ? "cursor-none touch-manipulation" : "pointer-events-none"}`}
               role="img"
               aria-label="Qualifying lap simulation"
+              onPointerMove={(e) => {
+                if (editing) setLinePointer(mapPointAt(e.currentTarget, e.clientX, e.clientY));
+              }}
+              onPointerLeave={() => setLinePointer(null)}
               onClick={(e) => {
                 if (!editing) return;
-                const box = e.currentTarget.getBoundingClientRect();
-                setDraft((prev) => [
-                  ...prev,
-                  {
-                    x: (e.clientX - box.left) / box.width,
-                    y: (e.clientY - box.top) / box.height,
-                  },
-                ]);
+                const point = mapPointAt(e.currentTarget, e.clientX, e.clientY);
+                setDraft((prev) => [...prev, point]);
               }}
             >
               {editing && visibleLine.length > 0 && (
@@ -362,6 +367,36 @@ export function QualifyingSimulation({
                     />
                   ))}
                 </>
+              )}
+              {editing && linePointer && (
+                <g
+                  transform={`translate(${linePointer.x * 1080} ${linePointer.y * 608})`}
+                  pointerEvents="none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    r="12"
+                    fill="#22d3ee"
+                    fillOpacity="0.35"
+                    stroke="#111827"
+                    strokeWidth="6"
+                  />
+                  <path
+                    d="M-24 0h-8m40 0h8M0-24v-8m0 40v8"
+                    fill="none"
+                    stroke="#111827"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M-24 0h-8m40 0h8M0-24v-8m0 40v8"
+                    fill="none"
+                    stroke="#f8fafc"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <circle r="4" fill="#22d3ee" stroke="#f8fafc" strokeWidth="2" />
+                </g>
               )}
               {!editing && line.length >= 3 && (
                 <polyline
@@ -637,7 +672,10 @@ export function QualifyingSimulation({
                 size="icon"
                 aria-label="Cancel line editing"
                 title="Cancel"
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  setEditing(false);
+                  setLinePointer(null);
+                }}
               >
                 <X />
               </Button>

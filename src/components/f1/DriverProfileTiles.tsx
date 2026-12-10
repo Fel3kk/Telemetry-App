@@ -5,6 +5,7 @@ import { canonicalTeam, normalizeDriver } from "@/lib/driver-identity";
 import type { DriverTeamHistory } from "@/lib/f1-stats";
 import { comparisonWinner, type ComparisonDirection } from "@/lib/profile-comparison";
 import { driverProfileImage } from "@/lib/profile-images";
+import { profilePhotoLookupKey, useProfilePhotos } from "@/lib/profile-photos";
 import { TEAM_COLORS } from "@/lib/team-colors";
 import { ProfileTileButton } from "@/components/f1/ProfileTileButton";
 
@@ -31,6 +32,7 @@ export function DriverProfileTiles({
   const [compareMode, setCompareMode] = useState(false);
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
   const [comparison, setComparison] = useState<[DriverTileProfile, DriverTileProfile] | null>(null);
+  const profilePhotos = useProfilePhotos();
   const sortedDrivers = useMemo(
     () =>
       [...drivers].sort((a, b) => {
@@ -128,18 +130,29 @@ export function DriverProfileTiles({
         {sortedDrivers.map((driver) => {
           const isSelected = selectedNames.includes(driver.name);
           const selectionLimitReached = compareMode && selectedNames.length === 2 && !isSelected;
-          const imageSrc = driverProfileImage(
+          const defaultImageSrc = driverProfileImage(
             driver.name,
             driver.stats.season,
             teamHistoryByDriver.get(normalizeDriver(driver.name)),
           );
+          const photoKey = profilePhotoLookupKey("driver", driver.name);
+          const customImageSrc = profilePhotos.photos[photoKey];
+          const imageSrc = customImageSrc ?? defaultImageSrc;
           return (
             <ProfileTileButton
               key={driver.name}
               name={driver.name}
               profileType="driver"
               imageSrc={imageSrc}
+              fallbackImageSrc={defaultImageSrc}
               backgroundColor={TEAM_COLORS[canonicalTeam(driver.team)] ?? "#9aa0a6"}
+              photoEditable={Boolean(profilePhotos.owner)}
+              hasCustomPhoto={Boolean(customImageSrc)}
+              photoBusy={profilePhotos.isSaving}
+              onPhotoUpload={(file) => profilePhotos.upload("driver", driver.name, file)}
+              onPhotoRemove={
+                customImageSrc ? () => profilePhotos.remove("driver", driver.name) : undefined
+              }
               selected={compareMode ? isSelected : undefined}
               disabled={selectionLimitReached}
               ariaLabel={
@@ -154,6 +167,11 @@ export function DriverProfileTiles({
           );
         })}
       </div>
+      {profilePhotos.error && (
+        <p role="alert" className="mt-3 text-xs text-red-400">
+          Could not load or save profile photos: {profilePhotos.error.message}
+        </p>
+      )}
       {comparison && (
         <ProfileCompareDialog
           open={comparison !== null}
