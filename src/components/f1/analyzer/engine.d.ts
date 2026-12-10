@@ -1,0 +1,1 @@
+export function mountAnalyzer(context: { document: Document; window: Window; location: Pick<Location, "search">; Chart: unknown; setTimeout: typeof window.setTimeout; setInterval: typeof window.setInterval; requestAnimationFrame: typeof window.requestAnimationFrame }): () => void;

@@ -3,8 +3,8 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
 // Exercise the legacy analyzer's real lookup functions, not a separate copy.
-const script = readFileSync(new URL("../../public/app/script.js", import.meta.url), "utf8");
-const identity = readFileSync(new URL("../../public/app/identity.js", import.meta.url), "utf8");
+const script = readFileSync(new URL("../components/f1/analyzer/engine.js", import.meta.url), "utf8");
+const identity = readFileSync(new URL("../components/f1/analyzer/identity.js", import.meta.url), "utf8");
 const lookupCode = script.slice(script.indexOf("function canonicalTeam(t)"), script.indexOf("// Sector times"));
 function lookup() {
   const context = vm.createContext({

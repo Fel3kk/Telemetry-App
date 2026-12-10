@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-const script = readFileSync(new URL("../../public/app/script.js", import.meta.url), "utf8");
+const script = readFileSync(new URL("../components/f1/analyzer/engine.js", import.meta.url), "utf8");
 const helper = script.slice(
   script.indexOf("function hasGridPenalty("),
   script.indexOf("function buildStartingGridData("),
