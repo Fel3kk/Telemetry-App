@@ -31,6 +31,7 @@ function sanitizeDeep(value, depth) {
 let allSessions = [];
 let currentData = null;
 let currentSeason = 1;
+let sessionLoadToken = 0;
 let qualiGapMode = "leader";
 let qualiTimeMode = "lap"; // "lap" | "sectors"
 
@@ -175,7 +176,7 @@ function _embedNotifyReady(status) {
   } catch (e) { /* ignore */ }
 }
 function _embedSelectSession() {
-  if (!EMBED_TRACK) { _embedNotifyReady("no-track"); return; }
+  if (!EMBED_TRACK) { _embedNotifyReady("no-track"); return Promise.resolve(false); }
   const wanted = normalizeTrackName(EMBED_TRACK);
   const wantedCat = EMBED_CAT ? String(EMBED_CAT).toLowerCase() : null;
   const seasonN = Number(EMBED_SEASON || currentSeason);
@@ -228,18 +229,176 @@ function _embedSelectSession() {
   }
   const match = candidates.slice().sort((a, b) => rank(a) - rank(b))[0];
   if (match) {
-    currentData = match;
     const _es = document.getElementById("embedEmptyState");
     if (_es) _es.style.display = "none";
-    try { renderContent(); } catch (e) { console.warn(e); }
-    if (isPracticeView) { try { _embedRenderPracticePicker(); } catch (e) { console.warn(e); } }
-    _embedNotifyReady("ok");
+    const _error = document.getElementById("embedLoadError");
+    if (_error) _error.style.display = "none";
+    return activateSession(match, `section-${EMBED_VIEW}`).then((loaded) => {
+      if (isPracticeView) { try { _embedRenderPracticePicker(); } catch (e) { console.warn(e); } }
+      _embedNotifyReady(loaded ? "ok" : "error");
+      return loaded;
+    });
   } else {
+    sessionLoadToken++;
     currentData = null;
     _embedShowEmptyState();
     if (isPracticeView) { try { _embedRenderPracticePicker(); } catch (e) { console.warn(e); } }
     _embedNotifyReady("no-match");
+    return Promise.resolve(false);
   }
+}
+
+const TELEMETRY_FIELDS_BY_SECTION = {
+  "section-graphs": ["lap_history", "other_driver_lap_histories", "race_story", "stints", "results", "starting_fuel"],
+  "section-data": ["lap_history", "stints", "starting_fuel"],
+  "section-practice": ["lap_history", "stints", "starting_fuel"],
+  "section-race-story": ["lap_history", "stints", "race_story", "results"],
+  "section-compare": ["lap_history", "other_driver_lap_histories", "race_story"],
+};
+
+const SEASON_ANALYSIS_SECTIONS = new Set([
+  "section-standings",
+  "section-season-stats",
+  "section-progress",
+  "section-records",
+]);
+const WEEKEND_ANALYSIS_SECTIONS = new Set(["section-quali-results", "section-grid"]);
+const ANALYSIS_FIELDS_BY_SECTION = {
+  "section-standings": "results,race_story",
+  "section-season-stats": "results",
+  "section-progress": "results",
+  "section-records": "results,race_story",
+  "section-quali-results": "results",
+  "section-grid": "results,race_story",
+};
+
+function activeSectionId() {
+  if (EMBED_VIEW) return `section-${EMBED_VIEW}`;
+  try {
+    return localStorage.getItem("active_collapsible_section") || "section-standings";
+  } catch {
+    return "section-standings";
+  }
+}
+
+function showSessionTelemetryError(sectionId, message) {
+  const section = document.getElementById(sectionId);
+  const target = section?.querySelector(".section-body") || document.getElementById("content");
+  if (!target) {
+    showError(message);
+    return;
+  }
+  let alert = document.getElementById("sessionTelemetryError");
+  if (!alert) {
+    alert = document.createElement("div");
+    alert.id = "sessionTelemetryError";
+    alert.className = "race-story-empty";
+    alert.setAttribute("role", "alert");
+  }
+  alert.textContent = message;
+  target.prepend(alert);
+}
+
+async function ensureSectionAnalysis(session, sectionId, requestToken) {
+  const seasonWide = SEASON_ANALYSIS_SECTIONS.has(sectionId);
+  if (!seasonWide && !WEEKEND_ANALYSIS_SECTIONS.has(sectionId)) return true;
+  if (!session.id) return true;
+
+  const db = getSupabaseClient();
+  if (!db) {
+    showSessionTelemetryError(sectionId, "Telemetry database is not ready yet. Please retry in a moment.");
+    return false;
+  }
+
+  try {
+    const trackNames = WEEKEND_ANALYSIS_SECTIONS.has(sectionId)
+      ? [...new Set(
+          allSessions
+            .filter(
+              (row) =>
+                row.season === session.season &&
+                normalizeTrackName(row.track_name) === normalizeTrackName(session.track_name),
+            )
+            .map((row) => row.track_name)
+            .concat(session.track_name)
+            .filter(Boolean),
+        )]
+      : [];
+    let query = db
+      .from("telemetry_sessions")
+      .select(`id,${ANALYSIS_FIELDS_BY_SECTION[sectionId]}`)
+      .order("session_date", { ascending: true });
+    if (!SEASON_ANALYSIS_SECTIONS.has(sectionId)) {
+      query = query
+        .eq("season", Number(session.season))
+        .in("track_name", trackNames);
+    } else if (sectionId !== "section-records") {
+      query = query.eq("season", Number(session.season));
+    }
+    const careerSlot = getCareerSlot();
+    if (careerSlot) query = query.eq("career_slot", careerSlot);
+    const { data, error } = await query;
+    if (error) throw error;
+    if (requestToken !== sessionLoadToken || currentData?.id !== session.id) return false;
+
+    const rows = data || [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    allSessions = allSessions.map((row) =>
+      byId.has(row.id) ? { ...row, ...byId.get(row.id) } : row,
+    );
+    currentData = { ...currentData, ...(byId.get(session.id) || {}) };
+    return true;
+  } catch (error) {
+    console.error("Failed to load section telemetry summaries", error);
+    if (requestToken === sessionLoadToken && currentData?.id === session.id) {
+      showSessionTelemetryError(sectionId, "Could not load telemetry summaries. Please try selecting this section again.");
+    }
+    return false;
+  }
+}
+
+async function ensureSessionTelemetry(session, sectionId, requestToken) {
+  const fields = TELEMETRY_FIELDS_BY_SECTION[sectionId] || [];
+  const missing = fields.filter((field) => !Object.prototype.hasOwnProperty.call(session, field));
+  if (!missing.length || !session.id) return true;
+
+  const db = getSupabaseClient();
+  if (!db) {
+    showSessionTelemetryError(sectionId, "Telemetry database is not ready yet. Please retry in a moment.");
+    return false;
+  }
+
+  try {
+    const { data, error } = await db
+      .from("telemetry_sessions")
+      .select(missing.join(","))
+      .eq("id", session.id)
+      .single();
+    if (error) throw error;
+    if (requestToken !== sessionLoadToken || currentData?.id !== session.id) return false;
+    currentData = { ...currentData, ...data };
+    return true;
+  } catch (error) {
+    console.error("Failed to load selected session telemetry", error);
+    if (requestToken === sessionLoadToken && currentData?.id === session.id) {
+      showSessionTelemetryError(sectionId, "Could not load telemetry for this session. Please try selecting it again.");
+    }
+    return false;
+  }
+}
+
+async function activateSession(session, sectionId = activeSectionId()) {
+  const requestToken = ++sessionLoadToken;
+  currentData = session;
+  hideError();
+  document.getElementById("sessionTelemetryError")?.remove();
+  const summaryLoaded = await ensureSectionAnalysis(session, sectionId, requestToken);
+  if (!summaryLoaded || requestToken !== sessionLoadToken) return false;
+  const loaded = await ensureSessionTelemetry(currentData, sectionId, requestToken);
+  if (!loaded || requestToken !== sessionLoadToken || currentData?.id !== session.id) return false;
+  renderContent();
+  renderSavedSessions(allSessions);
+  return true;
 }
 
 function _embedShowEmptyState() {
@@ -257,6 +416,22 @@ function _embedShowEmptyState() {
       '<div style="font-size:0.9rem">Upload the telemetry file for this weekend to see it here.</div>';
     (document.querySelector(".main-content") || document.body).appendChild(box);
   }
+  box.style.display = "block";
+}
+
+function _embedShowErrorState(message) {
+  const content = document.getElementById("content");
+  if (content) content.style.display = "none";
+  let box = document.getElementById("embedLoadError");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "embedLoadError";
+    box.setAttribute("role", "alert");
+    box.style.cssText =
+      "margin:40px auto;max-width:520px;text-align:center;padding:28px;border:1px solid rgba(255,80,80,0.35);border-radius:12px;background:rgba(255,60,60,0.08);color:#fff";
+    (document.querySelector(".main-pane") || document.body).appendChild(box);
+  }
+  box.textContent = message;
   box.style.display = "block";
 }
 
@@ -336,9 +511,9 @@ function _embedRenderPracticePicker() {
       const sid = btn.getAttribute("data-sid");
       const next = list.find((s) => String(s.id || s.created_at) === String(sid));
       if (next) {
-        currentData = next;
-        try { renderContent(); } catch (e) { console.warn(e); }
-        _embedRenderPracticePicker();
+        activateSession(next, "section-practice")
+          .then(() => _embedRenderPracticePicker())
+          .catch((e) => console.warn(e));
       }
     });
   });
@@ -430,7 +605,7 @@ function getTrackRaceLength(trackName) {
   return TRACK_RACE_LAPS[key] || null;
 }
 
-// Initialize Supabase lazily so GitHub Pages stays interactive even if the CDN is slow/blocked.
+// Initialize Supabase lazily so the app stays interactive if the CDN is slow or blocked.
 const SUPABASE_URL = "https://kbjjtiajugxvhoboqxwb.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtiamp0aWFqdWd4dmhvYm9xeHdiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwODE5NzUsImV4cCI6MjA5MTY1Nzk3NX0.VI2B5EcQXx_aaXyOB-eGXentTbMRG6obxu6IjUv7juI";
@@ -519,24 +694,6 @@ const NOTES_TRACKS = [
   { key: "abu_dhabi", label: "Yas Marina", flag: "🇦🇪" },
   { key: "portimao", label: "Portimão", flag: "🇵🇹" },
 ];
-
-
-// Suggested team list for driver assignment (datalist/autofill)
-const DRIVER_TEAM_SUGGESTIONS = [
-  "My Team",
-  "Mercedes",
-  "Ferrari",
-  "McLaren",
-  "Red Bull",
-  "Racing Bulls",
-  "Haas",
-  "Audi",
-  "Cadillac",
-  "Alpine",
-  "Williams",
-  "Aston Martin",
-];
-
 document
   .getElementById("fileInput")
   .addEventListener("change", handleFileUpload);
@@ -604,12 +761,23 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // Load sessions then attempt to auto-load driver teams for the selected season.
   // This runs after the UI is wired so slow/failed DB startup cannot freeze clicks.
-  loadDatabaseBackedData();
-  loadTrackNotes();
   window.addEventListener("supabase-ready", () => { loadDatabaseBackedData(); loadTrackNotes(); }, {
-
     once: true,
   });
+  const onSupabaseError = () => {
+    const message = "Could not connect to the telemetry service. Check your connection and retry.";
+    console.error(message);
+    if (EMBED_VIEW) {
+      _embedShowErrorState(message);
+      _embedNotifyReady("error");
+    } else {
+      showError(message);
+    }
+  };
+  window.addEventListener("supabase-error", onSupabaseError, { once: true });
+  loadDatabaseBackedData();
+  loadTrackNotes();
+  if (window.supabaseLoadFailed) onSupabaseError();
 
   const qualiGapToggleBtn = document.getElementById("qualiGapToggleBtn");
   if (qualiGapToggleBtn) {
@@ -1860,9 +2028,15 @@ async function loadSavedSessions() {
 
     let query = db
       .from("telemetry_sessions")
-      .select("*")
+      .select(
+        "id,season,driver_name,track_name,category,session_type,starting_pos,finishing_pos,created_at,session_date,starting_fuel,career_slot",
+      )
       .order("season", { ascending: true })
       .order("session_date", { ascending: true });
+    const embeddedSeason = Number(EMBED_SEASON);
+    if (Number.isInteger(embeddedSeason) && embeddedSeason > 0) {
+      query = query.eq("season", embeddedSeason);
+    }
     const _careerSlot = getCareerSlot();
     if (_careerSlot) query = query.eq("career_slot", _careerSlot);
     const { data: sessions, error } = await query;
@@ -1871,20 +2045,22 @@ async function loadSavedSessions() {
 
     if (sessions && sessions.length) {
       // Map Supabase column names back to our app's object structure if they differ
-      const mappedSessions = sanitizeDeep(sessions).map((s) => ({
-        ...s,
-        starting_position: s.starting_pos,
-        finishing_position: s.finishing_pos,
-        created_at: s.session_date,
-        category: s.category || "Race",
-        session_type: s.session_type,
-        season: s.season || 1,
-        starting_fuel: s.starting_fuel,
-        stints: s.stints || [],
-        results: s.results || [],
-        race_story: s.race_story || null,
-        other_driver_lap_histories: s.other_driver_lap_histories || [],
-      }));
+      const mappedSessions = sanitizeDeep(sessions).map((s) => {
+        const row = {
+          ...s,
+          starting_position: s.starting_pos,
+          finishing_position: s.finishing_pos,
+          created_at: s.session_date,
+          category: s.category || "Race",
+          session_type: s.session_type,
+          season: s.season || 1,
+          starting_fuel: s.starting_fuel,
+        };
+        if (Array.isArray(s.stints)) row.stints = s.stints;
+        if (Array.isArray(s.results)) row.results = s.results;
+        if (s.race_story) row.race_story = s.race_story;
+        return row;
+      });
 
       // Custom sorting: Season -> F1 2026 Calendar -> Date
       mappedSessions.sort(sortSessionsByCalendar);
@@ -1904,14 +2080,22 @@ async function loadSavedSessions() {
       }
       // In embed mode never fall back to an unrelated track's session:
       // the embed picks its own session (or shows an empty state).
-      if (EMBED_VIEW) _embedSelectSession();
+      if (EMBED_VIEW) await _embedSelectSession();
+      else if (currentData) await activateSession(currentData);
       else renderContent();
 
       // Rebuild grids for races saved before grid capture existed.
       backfillStartingGrids();
+    } else if (EMBED_VIEW) {
+      await _embedSelectSession();
     }
   } catch (err) {
     console.error("Failed to fetch sessions from Supabase", err);
+    showError("Could not load saved telemetry. Check your connection and try again.");
+    if (EMBED_VIEW) {
+      _embedShowErrorState("Could not load saved telemetry. Check your connection and retry.");
+      _embedNotifyReady("error");
+    }
   }
 }
 
@@ -2262,9 +2446,9 @@ function renderSavedSessions(sessions) {
         };
         row.addEventListener("click", (e) => {
           if (e.target.closest(".sr-sub-del")) return;
-          currentData = s;
-          renderContent();
-          renderSavedSessions(allSessions);
+          activateSession(s).catch((err) => {
+            console.error("Could not switch telemetry session", err);
+          });
         });
         sublist.appendChild(row);
       });
@@ -2279,9 +2463,9 @@ function renderSavedSessions(sessions) {
 
     card.addEventListener("click", (e) => {
       if (e.target.closest(".delete-btn") || e.target.closest(".expand-btn")) return;
-      currentData = rep;
-      renderContent();
-      renderSavedSessions(allSessions);
+      activateSession(rep).catch((err) => {
+        console.error("Could not switch telemetry session", err);
+      });
     });
 
     grid.appendChild(card);
@@ -2290,10 +2474,9 @@ function renderSavedSessions(sessions) {
   });
 
 
-  renderStandingsTable();
+  if (!EMBED_VIEW || (EMBED_VIEW === "standings" && currentData)) renderStandingsTable();
 
   container.style.display = sessions.length ? "block" : "none";
-  if (EMBED_VIEW && !currentData) _embedSelectSession();
 }
 
 function determineWeatherIcon(session) {
@@ -2380,6 +2563,9 @@ function renderContent() {
   for (const [name, fn] of steps) {
     try { localStorage.setItem("f1.lastRenderStep", `${name}@${Date.now()}`); } catch {}
     try { fn(); } catch (err) { console.error(`[render] ${name} failed`, err); }
+  }
+  if (EMBED_VIEW === "progress") {
+    try { renderSeasonProgress(); } catch (err) { console.error("[render] progress failed", err); }
   }
   try { localStorage.setItem("f1.lastRenderStep", `done@${Date.now()}`); } catch {}
   document.getElementById("content").style.display = "block";
@@ -5129,11 +5315,6 @@ function renderStandingsTable() {
   enableTableRowReorder("#standings-container .standings-table");
   // Keep correction controls until native teammate inference is verified too.
   try {
-    renderDriverAssignments(driverNames);
-  } catch (err) {
-    console.error("Failed to render driver assignments", err);
-  }
-  try {
     renderRecordsTable();
   } catch (err) {
     console.error("Failed to render records", err);
@@ -5894,7 +6075,6 @@ async function autoLoadDriverTeams() {
       Object.keys(store[String(currentSeason)]).length > 0
     ) {
       // already have local teams for this season
-      renderDriverAssignments(Object.keys(store[String(currentSeason)]));
       return;
     }
 
@@ -5902,216 +6082,10 @@ async function autoLoadDriverTeams() {
     const dbTeams = await loadDriverTeamsFromDB(currentSeason);
     if (dbTeams && Object.keys(dbTeams).length > 0) {
       saveDriverTeams(dbTeams);
-      // re-render assignments (standings render will call it too)
-      const container = document.getElementById("driver-assignments-container");
-      if (container) {
-        // Need driver list; try to extract from current standings
-        const drivers = Object.keys(dbTeams);
-        renderDriverAssignments(drivers);
-      }
     }
   } catch (err) {
     console.warn("Auto-load driver teams failed:", err.message || err);
   }
-}
-
-function renderDriverAssignments(driverNames) {
-  const container = document.getElementById("driver-assignments-container");
-  if (!container) return;
-
-  const teams = getDriverTeams();
-
-  // Header + control buttons
-  let html = `<div class="action-header" style="margin-bottom: 12px;"><div style="display:flex; gap:8px; flex-wrap:wrap;"><button id="saveAllDriverTeams" class="download-btn">Save All</button><button id="saveDriverTeamsDB" class="download-btn" style="background:#2b9348;">Save to DB</button><button id="loadDriverTeamsDB" class="download-btn" style="background:#2b6cb0;">Load from DB</button><button id="exportDriverTeams" class="download-btn" style="background:#444;">Export JSON</button></div></div>`;
-
-  // Grid container for cards
-  html += `<div class="driver-card-grid" id="driverCardGrid"></div>`;
-  container.innerHTML = html;
-
-  const grid = container.querySelector("#driverCardGrid");
-  if (!grid) return;
-
-  // Build cards
-  driverNames.forEach((name) => {
-    const teamVal = teamForDriver(teams, name) || "";
-    const card = document.createElement("div");
-    card.className = "driver-card";
-    card.setAttribute("data-driver", name);
-
-    const nameDiv = document.createElement("div");
-    nameDiv.className = "driver-name";
-    nameDiv.textContent = name;
-
-    const select = document.createElement("select");
-    select.className = "team-select";
-    // add suggestion options
-    DRIVER_TEAM_SUGGESTIONS.forEach((t) => {
-      const opt = document.createElement("option");
-      opt.value = t;
-      opt.textContent = t;
-      select.appendChild(opt);
-    });
-    // custom option
-    const customOpt = document.createElement("option");
-    customOpt.value = "__custom__";
-    customOpt.textContent = "Custom...";
-    select.appendChild(customOpt);
-
-    const customInput = document.createElement("input");
-    customInput.className = "driver-team-custom";
-    customInput.placeholder = "Custom team";
-    customInput.style.display = "none";
-
-    // set initial values
-    if (teamVal) {
-      const match = DRIVER_TEAM_SUGGESTIONS.find((t) => t === teamVal);
-      if (match) select.value = teamVal;
-      else {
-        select.value = "__custom__";
-        customInput.style.display = "block";
-        customInput.value = teamVal;
-      }
-    }
-
-    // Save button per card
-    const actions = document.createElement("div");
-    actions.className = "card-actions";
-    const saveBtn = document.createElement("button");
-    // keep semantic class and add download-btn for consistent styling
-    saveBtn.className = "save-driver-team-btn download-btn";
-    saveBtn.textContent = "Save";
-    actions.appendChild(saveBtn);
-
-    card.appendChild(nameDiv);
-    card.appendChild(select);
-    card.appendChild(customInput);
-    card.appendChild(actions);
-    grid.appendChild(card);
-
-    // event: select change
-    select.addEventListener("change", () => {
-      if (select.value === "__custom__") {
-        customInput.style.display = "block";
-        customInput.focus();
-      } else {
-        customInput.style.display = "none";
-        customInput.value = "";
-      }
-    });
-
-    // event: save button
-    saveBtn.addEventListener("click", () => {
-      const driver = card.getAttribute("data-driver");
-      const teamsObj = getDriverTeams();
-      let val = select.value;
-      if (val === "__custom__") val = customInput.value.trim();
-      if (val) teamsObj[driver] = val;
-      else delete teamsObj[driver];
-      saveDriverTeams(teamsObj);
-      saveBtn.textContent = "Saved";
-      setTimeout(() => (saveBtn.textContent = "Save"), 900);
-    });
-  });
-
-  // Attach control handlers (Save All, Save to DB, Load from DB, Export)
-  const saveAll = container.querySelector("#saveAllDriverTeams");
-  if (saveAll)
-    saveAll.addEventListener("click", () => {
-      const cards = container.querySelectorAll(".driver-card");
-      const teamsObj = getDriverTeams();
-      cards.forEach((card) => {
-        const driver = card.getAttribute("data-driver");
-        const sel = card.querySelector(".team-select");
-        const custom = card.querySelector(".driver-team-custom");
-        let val =
-          sel.value === "__custom__" ? (custom.value || "").trim() : sel.value;
-        if (val) teamsObj[driver] = val;
-        else delete teamsObj[driver];
-      });
-      saveDriverTeams(teamsObj);
-      saveAll.textContent = "Saved";
-      setTimeout(() => (saveAll.textContent = "Save All"), 900);
-    });
-
-  const saveToDbBtn = container.querySelector("#saveDriverTeamsDB");
-  if (saveToDbBtn)
-    saveToDbBtn.addEventListener("click", async () => {
-      const cards = container.querySelectorAll(".driver-card");
-      const teamsObj = getDriverTeams();
-      cards.forEach((card) => {
-        const driver = card.getAttribute("data-driver");
-        const sel = card.querySelector(".team-select");
-        const custom = card.querySelector(".driver-team-custom");
-        let val =
-          sel.value === "__custom__" ? (custom.value || "").trim() : sel.value;
-        if (val) teamsObj[driver] = val;
-        else delete teamsObj[driver];
-      });
-      try {
-        await saveDriverTeamsToDB(teamsObj);
-        saveToDbBtn.textContent = "Saved to DB";
-        setTimeout(() => (saveToDbBtn.textContent = "Save to DB"), 1200);
-      } catch (err) {
-        console.error(err);
-        alert("Failed to save to DB: " + (err.message || err));
-      }
-    });
-
-  const loadFromDbBtn = container.querySelector("#loadDriverTeamsDB");
-  if (loadFromDbBtn)
-    loadFromDbBtn.addEventListener("click", async () => {
-      try {
-        const dbTeams = await loadDriverTeamsFromDB(currentSeason);
-        saveDriverTeams(dbTeams);
-        // re-render with same driverNames
-        renderDriverAssignments(driverNames);
-      } catch (err) {
-        console.error(err);
-        alert("Failed to load from DB: " + (err.message || err));
-      }
-    });
-
-  const exportBtn = container.querySelector("#exportDriverTeams");
-  if (exportBtn)
-    exportBtn.addEventListener("click", () => {
-      const data = getDriverTeams();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "driver_teams.json";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    });
-}
-
-// ------------------ Supabase persistence helpers ------------------
-async function saveDriverTeamsToDB(obj) {
-  if (!obj || Object.keys(obj).length === 0) return;
-  const db = getSupabaseClient();
-  if (!db) {
-    throw new Error("Database connection is still loading. Please try again in a moment.");
-  }
-
-  const { data: userData } = await db.auth.getUser();
-  const uid = userData?.user?.id;
-  if (!uid) throw new Error("You must be signed in to save.");
-  const rows = Object.entries(obj).map(([driver, team]) => ({
-    season: currentSeason,
-    driver_name: sanitizeText(driver),
-    team: sanitizeText(team),
-    user_id: uid,
-  }));
-
-  // Upsert rows using season + driver_name as unique constraint
-  const { error } = await db
-    .from("driver_teams")
-    .upsert(rows, { onConflict: "season,driver_name" });
-  if (error) throw error;
 }
 
 async function loadDriverTeamsFromDB(season) {
@@ -6405,6 +6379,16 @@ function initCollapsibleSections() {
       });
       localStorage.setItem(activeKey, targetId);
       if (targetId === "section-notes") renderNotesGrid();
+      if (
+        currentData &&
+        (TELEMETRY_FIELDS_BY_SECTION[targetId] ||
+          SEASON_ANALYSIS_SECTIONS.has(targetId) ||
+          WEEKEND_ANALYSIS_SECTIONS.has(targetId))
+      ) {
+        activateSession(currentData, targetId).catch((err) => {
+          console.error("Could not activate telemetry section", err);
+        });
+      }
     }
 
 
@@ -6431,8 +6415,10 @@ function initCollapsibleSections() {
       });
     }
 
-    const defaultSection =
-      storedActive && document.getElementById(storedActive)
+    const embeddedSection = EMBED_VIEW ? `section-${EMBED_VIEW}` : null;
+    const defaultSection = embeddedSection && document.getElementById(embeddedSection)
+      ? embeddedSection
+      : storedActive && document.getElementById(storedActive)
         ? storedActive
         : "section-standings";
     activateSection(defaultSection);
@@ -7634,6 +7620,22 @@ function renderPaceDeltaChart() {
    telemetry carried them, or (b) the qualifying segments for the
    weekend (Q3 → P1-10, Q2 → P11-16, Q1 → the rest).
 ---------------------------------------------------------------- */
+function hasGridPenalty(entry, entries, qualiPos) {
+  const qualifiedPosition = qualiPos.get(entry.name);
+  return !!(
+    qualifiedPosition &&
+    entry.position > qualifiedPosition &&
+    entries.some((other) => {
+      const otherQualifyingPosition = qualiPos.get(other.name);
+      return (
+        otherQualifyingPosition &&
+        otherQualifyingPosition > qualifiedPosition &&
+        other.position < entry.position
+      );
+    })
+  );
+}
+
 function buildStartingGridData() {
   if (!currentData) return [];
   const teams = getTeamsForSeason(currentData.season);
@@ -7678,15 +7680,8 @@ function buildStartingGridData() {
         source: "Race start (lap 0)",
       }));
 
-    entries.forEach((e) => {
-      const qp = qualiPos.get(e.name);
-      e.penalty = !!(
-        qp &&
-        entries.some((o) => {
-          const oq = qualiPos.get(o.name);
-          return oq && oq > qp && o.position < e.position;
-        })
-      );
+    entries.forEach((entry) => {
+      entry.penalty = hasGridPenalty(entry, entries, qualiPos);
     });
 
     return entries;

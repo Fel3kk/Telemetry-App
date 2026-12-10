@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { appEmbedUrl, titleCaseTrack } from "@/lib/f1-shell";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
@@ -37,7 +37,6 @@ const LABELS: Record<string, string> = {
   "ers-map": "ERS Map",
   "ai-debrief": "AI Race Engineer",
   grid: "Starting Grid",
-  assignments: "Teams",
   "race-story": "Race Story",
   compare: "Telemetry Comparison",
   graphs: "Graphs",
@@ -62,21 +61,37 @@ function ViewPage() {
   const src = appEmbedUrl({ season: Number(season), track, view, cat });
   const [loading, setLoading] = useState(true);
   const [slow, setSlow] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (NATIVE_VIEWS.has(view)) return;
     setLoading(true);
     setSlow(false);
-    const t = setTimeout(() => setSlow(true), 4000);
+    setLoadError(false);
+    const slowTimer = setTimeout(() => setSlow(true), 4000);
+    const timeout = setTimeout(() => {
+      setLoading(false);
+      setLoadError(true);
+    }, 20_000);
     const onMsg = (e: MessageEvent) => {
-      if (e?.data && e.data.type === "f1-embed-ready") setLoading(false);
+      if (e?.data && e.data.type === "f1-embed-ready") {
+        clearTimeout(timeout);
+        setLoading(false);
+        setLoadError(e.data.status === "error");
+      }
     };
     window.addEventListener("message", onMsg);
     return () => {
-      clearTimeout(t);
+      clearTimeout(slowTimer);
+      clearTimeout(timeout);
       window.removeEventListener("message", onMsg);
     };
-  }, [src, view]);
+  }, [src, view, retry]);
+
+  if (view === "assignments") {
+    return <Navigate to="/season/$season/teammate" params={{ season }} />;
+  }
 
   if (view === "records") {
     return (
@@ -139,8 +154,29 @@ function ViewPage() {
                 </div>
               </div>
             )}
+            {loadError && (
+              <div
+                role="alert"
+                className="absolute inset-0 z-20 flex items-center justify-center bg-[#0a0a0f]/95 p-5 text-center"
+              >
+                <div className="max-w-sm space-y-3">
+                  <p className="text-sm text-white/80">
+                    Telemetry did not finish loading. Check your connection and try again.
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setLoading(true);
+                      setRetry((value) => value + 1);
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </div>
+            )}
             <iframe
-              key={src}
+              key={`${src}-${retry}`}
               title={label}
               src={src}
               className="min-h-[70vh] w-full sm:min-h-[85vh]"

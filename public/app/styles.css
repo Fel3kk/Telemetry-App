@@ -1033,49 +1033,6 @@ body.light-theme .fuel-preset-btn { color: #1a1a1a; }
 .wear-warning { color: #f5b454; font-weight: 700; }
 .wear-critical { color: #ff5a5a; font-weight: 700; text-shadow: 0 0 8px rgba(255,90,90,0.4); }
 
-/* Driver assignments */
-#driver-assignments-container {
-  background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 18px 22px;
-  margin: 18px 28px;
-}
-#driver-assignments-container .driver-card-grid {
-  display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-#driver-assignments-container .driver-card {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
-  padding: 10px;
-  border-radius: 10px;
-  display: flex; flex-direction: column; gap: 6px;
-  transition: border-color 0.2s, transform 0.2s;
-}
-#driver-assignments-container .driver-card:hover { border-color: var(--border-red); transform: translateY(-2px); }
-#driver-assignments-container .driver-name {
-  font-weight: 700; font-size: 0.82rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-#driver-assignments-container .team-select,
-#driver-assignments-container .driver-team-custom,
-#driver-assignments-container .driver-team-input {
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-2);
-  color: var(--text);
-  font-size: 0.82rem;
-  font-family: var(--font-display);
-}
-#driver-assignments-container .card-actions { display: flex; gap: 6px; justify-content: space-between; align-items: center; }
-#driver-assignments-container .save-driver-team-btn { padding: 6px 10px; font-size: 0.78rem; }
-#driver-assignments-container .action-header { display: flex; justify-content: space-between; align-items: center; }
-
 /* Column widths */
 #lapTable th:nth-child(2), #lapTable td:nth-child(2) { width: 100px; }
 #lapTable th:nth-child(7), #lapTable td:nth-child(7) { width: 85px; }
@@ -1165,7 +1122,6 @@ body.light-theme #practiceStintTable thead tr:nth-child(2) th { background: rgba
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1200px) {
-  #driver-assignments-container .driver-card-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .charts-grid { grid-template-columns: 1fr; }
 }
 
@@ -1193,7 +1149,7 @@ body.light-theme #practiceStintTable thead tr:nth-child(2) th { background: rgba
   .chart-container.full-width { height: 320px; }
   .chart-title { font-size: 0.9em; }
   .content { padding: 18px 0; }
-  #standings-container, #driver-assignments-container { margin: 10px; padding: 12px; border-radius: 10px; }
+  #standings-container { margin: 10px; padding: 12px; border-radius: 10px; }
   table { font-size: 0.85em; min-width: 900px; }
   .quali-segments-grid table { min-width: unset; width: 100%; font-size: 0.78rem; }
   .quali-segments-grid td, .quali-segments-grid th { padding: 8px 5px; }
@@ -1202,7 +1158,6 @@ body.light-theme #practiceStintTable thead tr:nth-child(2) th { background: rgba
   .error { padding: 14px; font-size: 0.9em; }
   .spinner { width: 36px; height: 36px; }
   .theme-toggle { top: 14px; right: 14px; width: 38px; height: 38px; }
-  #driver-assignments-container .driver-card-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
 
 @media (max-width: 480px) {
@@ -1344,19 +1299,6 @@ body.light-theme #practiceStintTable thead tr:nth-child(2) th { background: rgba
   /* Section title pad */
   .section-title { padding: 0 14px 10px; margin-bottom: 16px; }
 
-  /* Driver assignment cards: 2-up on mobile */
-  #driver-assignments-container .driver-card-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* Bigger inputs in driver cards */
-  #driver-assignments-container .team-select,
-  #driver-assignments-container .driver-team-custom,
-  #driver-assignments-container .driver-team-input {
-    min-height: 40px;
-    font-size: 0.9rem;
-  }
-
   /* Make Download Template buttons stack nicely */
   .download-btn { width: 100%; max-width: 320px; padding: 14px 20px; font-size: 0.95em; }
 
@@ -1442,8 +1384,7 @@ body.light-theme .filter-controls select {
 }
 body.light-theme .saved-sessions { background: #f7f8fb; }
 body.light-theme .theme-toggle { background: #ffffff; color: var(--text); }
-body.light-theme #standings-container,
-body.light-theme #driver-assignments-container { background: #ffffff; }
+body.light-theme #standings-container { background: #ffffff; }
 @media (max-width: 768px) {
   body.light-theme .collapsible-tabs {
     background: linear-gradient(180deg, #ffffff 85%, transparent);
@@ -1471,7 +1412,6 @@ body.light-theme #driver-assignments-container { background: #ffffff; }
   .chart-container { height: 240px !important; min-height: 240px !important; padding: 10px !important; }
   th, td { padding: 8px 6px; font-size: 0.78em; }
   .saved-sessions h3 { font-size: 0.74em; letter-spacing: 0.14em; }
-  #driver-assignments-container .driver-card-grid { grid-template-columns: 1fr !important; }
 }
 
 /* ============================================================

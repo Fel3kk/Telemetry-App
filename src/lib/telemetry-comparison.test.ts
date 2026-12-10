@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { compareLaps, comparisonDrivers, metricValue, type ComparisonDriver } from "./telemetry-comparison";
+import { compareLaps, comparisonDrivers, formatComparisonChartValue, formatComparisonDelta, formatComparisonValue, metricValue, type ComparisonDriver } from "./telemetry-comparison";
 
 describe("retained player and AI telemetry comparisons", () => {
-  const you: ComparisonDriver = { name: "Piotr Feledziak", lap_history: [{ lap: 1, lap_time: "1:30.000", fuel_kg: 32 }, { lap: 3, lap_time: "1:31.000", tyre_wear: { FL: 60 }, ers_deployed_j: 3500000 }] };
-  const rival: ComparisonDriver = { name: "Alonso", lap_history: [{ lap: 1, lap_time: "1:31.000", fuel_kg: 33 }, { lap: 2, lap_time: "1:30.000" }, { lap: 3, lap_time: "1:29.000", tyre_wear: { FL: 80 }, ers_deployed_j: 4000000 }] };
+  const you: ComparisonDriver = { name: "Piotr Feledziak", lap_history: [{ lap: 1, lap_time: "1:30.000", fuel_kg: 32 }, { lap: 3, lap_time: "1:31.000", tyre_wear: { FL: 60 } }] };
+  const rival: ComparisonDriver = { name: "Alonso", lap_history: [{ lap: 1, lap_time: "1:31.000", fuel_kg: 33 }, { lap: 2, lap_time: "1:30.000" }, { lap: 3, lap_time: "1:29.000", tyre_wear: { FL: 80 } }] };
   it("pairs recorded lap numbers rather than shifting missing laps", () => {
     expect(compareLaps(you, rival, "lap_time", false).map((r) => [r.lap, r.delta])).toEqual([[1, -1], [2, null], [3, 2]]);
   });
@@ -11,13 +11,15 @@ describe("retained player and AI telemetry comparisons", () => {
     expect(compareLaps(you, rival, "fuel_kg", false)[0]?.delta).toBe(-1);
     expect(compareLaps(you, rival, "tyre_wear.FL", false)[2]?.delta).toBe(-20);
   });
-  it("converts stored ERS joules to megajoules", () => {
-    expect(compareLaps(you, rival, "ers_deployed_j", false)[2]?.delta).toBe(-0.5);
+  it("formats lap times, units, and metric deltas for display", () => {
+    expect(formatComparisonValue(72.213, "lap_time")).toBe("1:12.213");
+    expect(formatComparisonValue(60, "tyre_wear.FL")).toBe("60.00%");
+    expect(formatComparisonDelta(-0.123, "lap_time")).toBe("-0.123 s");
+    expect(formatComparisonChartValue(0.123, "delta")).toBe("+0.123 s");
   });
-  it("keeps absent telemetry distinct from a recorded zero or false fault", () => {
+  it("keeps absent telemetry distinct from a recorded zero", () => {
     expect(metricValue({ lap: 1 }, "fuel_kg")).toBeNull();
     expect(metricValue({ lap: 1, fuel_kg: 0 }, "fuel_kg")).toBe(0);
-    expect(metricValue({ lap: 1, damage: { ers_fault: false } }, "damage.ers_fault")).toBe(0);
   });
   it("excludes both comparison values when either driver pits or sees a safety car", () => {
     const p = { ...you, lap_history: [{ lap: 1, lap_time: "1:30.000", pit_status: 1 }] };

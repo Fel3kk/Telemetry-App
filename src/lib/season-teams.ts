@@ -44,3 +44,13 @@ export function seasonTeamGroups(sessions: TeamSession[], fallback: { driver_nam
     drivers: drivers.sort((a, b) => (appearances.get(b) ?? 0) - (appearances.get(a) ?? 0)).slice(0, 2) as [string, string],
   })).sort((a, b) => a.team.localeCompare(b.team));
 }
+
+export function filterSeasonTeamGroupsForCareer(
+  groups: { team: string; drivers: [string, string] }[],
+  careerSlot: string | null,
+) {
+  if (!careerSlot?.startsWith("driver-")) return groups;
+  return groups.filter(
+    ({ team }) => canonicalTeam(team).toLowerCase().replace(/[\s_-]/g, "") !== "myteam",
+  );
+}

@@ -21,7 +21,6 @@ import {
   Route as RouteIcon,
   Timer,
   Trophy,
-  Users,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -87,7 +86,7 @@ const GROUPS = [
     id: "season",
     label: "Championship & Season",
     icon: Trophy,
-    views: ["standings", "season-stats", "records", "progress", "assignments", "teammate"],
+    views: ["standings", "season-stats", "records", "progress", "teammate"],
   },
 ] as const;
 type GroupId = (typeof GROUPS)[number]["id"];
@@ -143,7 +142,6 @@ const OPTIONS: Opt[] = [
     icon: Flag,
     desc: "Pole to the back row, weekend lineup",
   },
-  { view: "assignments", label: "Teams", icon: Users, desc: "Driver / constructor pairings" },
   {
     view: "race-story",
     label: "Race Story",
@@ -188,7 +186,6 @@ const ACCENTS: Record<string, string> = {
   "ers-map": "#22c55e",
   "ai-debrief": "#5ad1ff",
   grid: "#ff4646",
-  assignments: "#ff9c4f",
   "race-story": "#a78bfa",
   compare: "#5ad1ff",
   graphs: "#4bf09a",

@@ -2,18 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, titleCaseTrack, currentAccessToken } from "@/lib/f1-shell";
 import { getActiveCareer } from "@/lib/career";
-import { matchingIdentity, seasonTeamGroups } from "@/lib/season-teams";
+import { filterSeasonTeamGroupsForCareer, matchingIdentity, seasonTeamGroups } from "@/lib/season-teams";
 import { driverMatches } from "@/lib/driver-identity";
 
-const COLLAPSED_KEY = "f1.h2h.collapsed";
-function loadCollapsed(): Set<string> {
-  try {
-    const arr = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
-    return new Set(Array.isArray(arr) ? arr.map(String) : []);
-  } catch {
-    return new Set();
-  }
-}
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
 
 export const Route = createFileRoute("/season/$season/teammate")({
@@ -57,15 +48,16 @@ const SPRINT_POINTS = [0, 8, 7, 6, 5, 4, 3, 2, 1];
 function TeammatePage() {
   const { season } = Route.useParams();
   const seasonN = Number(season);
+  const career = getActiveCareer();
   const [sessions, setSessions] = useState<FullSession[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [selectedTeams, setSelectedTeams] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const career = getActiveCareer();
     const careerFilter = career ? `&career_slot=eq.${encodeURIComponent(career)}` : "";
     Promise.all([
       sbFetch<FullSession[]>(
@@ -81,40 +73,93 @@ function TeammatePage() {
       .catch((e) => !cancelled && setErr(String(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
-  }, [seasonN]);
+  }, [seasonN, career]);
 
-  const teamGroups = useMemo(() => seasonTeamGroups(sessions, teams), [sessions, teams]);
+  const teamGroups = useMemo(
+    () => filterSeasonTeamGroupsForCareer(seasonTeamGroups(sessions, teams), career),
+    [sessions, teams, career],
+  );
 
-  const teamSplit = Math.ceil(teamGroups.length / 2);
-  const teamColumns = [teamGroups.slice(0, teamSplit), teamGroups.slice(teamSplit)];
+  const toggleTeam = (team: string) => {
+    setSelectedTeams((selected) => {
+      const next = new Set(selected);
+      if (next.has(team)) next.delete(team);
+      else next.add(team);
+      return next;
+    });
+  };
+  const showAllTeams = () => setSelectedTeams(new Set(teamGroups.map(({ team }) => team)));
+  const clearTeams = () => setSelectedTeams(new Set());
 
   return (
     <>
       <ShellHeader crumbs={[{ label: `Season ${season}`, to: "/" }, { label: "Teammate H2H" }]} />
       <ShellPage>
         <h1 className="mb-2 text-2xl font-black">🤝 Teammate Head-to-Head</h1>
-        <p className="mb-6 text-sm text-white/60">
-          Every constructor's two drivers compared across the season (Race + Sprint points, Quali/Race/Sprint H2H).
+        <p className="mb-5 text-sm text-white/60">
+          Compare uploaded teammate results across the season. Team assignments come from telemetry, with saved assignments used only when team data is missing.
         </p>
 
         {loading && <div className="text-white/50">Loading season data…</div>}
         {err && <div className="text-red-400">Failed to load: {err}</div>}
 
-        {!loading && teamGroups.length === 0 && (
+        {!loading && !err && teamGroups.length === 0 && (
           <div className="rounded-lg border border-dashed border-white/15 p-8 text-center text-white/60">
             No teammate pairs found in the uploaded results for season {season}.
           </div>
         )}
 
-        <div className="grid items-start gap-3 lg:grid-cols-2">
-          {teamColumns.map((column, index) => (
-            <div key={index} className="flex min-w-0 flex-col gap-3">
-              {column.map(({ team, drivers }) => (
-                <TeamH2H key={team} team={team} drivers={drivers} sessions={sessions} />
-              ))}
-            </div>
-          ))}
-        </div>
+        {!loading && !err && teamGroups.length > 0 && (
+          <>
+            <section aria-label="Choose teams to compare" className="mb-5 rounded-lg border border-white/10 bg-[#111114] p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-white">Choose teams</h2>
+                  <p className="mt-1 text-xs text-white/45">Select one or more teams to show their head-to-head.</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={showAllTeams} className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/75 hover:border-white/30 hover:text-white">Show all</button>
+                  <button type="button" onClick={clearTeams} className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/75 hover:border-white/30 hover:text-white">Clear</button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Teams">
+                {teamGroups.map(({ team, drivers }) => {
+                  const selected = selectedTeams.has(team);
+                  return (
+                    <button
+                      key={team}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleTeam(team)}
+                      className={`flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                        selected
+                          ? "border-red-400/60 bg-red-500/15 text-white"
+                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      <span aria-hidden className={`flex size-4 items-center justify-center rounded-full border text-[10px] ${selected ? "border-red-300 bg-red-400 text-black" : "border-white/25"}`}>{selected ? "✓" : ""}</span>
+                      <span>{team}</span>
+                      <span className="text-[10px] text-white/40">{drivers.map((name) => name.split(" ").pop()).join(" · ")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            {selectedTeams.size > 0 ? (
+              <div className="grid items-start gap-4 xl:grid-cols-2">
+                {teamGroups
+                  .filter(({ team }) => selectedTeams.has(team))
+                  .map(({ team, drivers }) => (
+                    <TeamH2H key={team} team={team} drivers={drivers} sessions={sessions} />
+                  ))}
+              </div>
+            ) : (
+              <div className="rounded-lg border border-dashed border-white/15 p-6 text-center text-sm text-white/50">
+                Select a team above to view its head-to-head.
+              </div>
+            )}
+          </>
+        )}
 
         <div className="mt-6">
           <Link to="/" className="text-sm text-red-400 hover:underline">← Back to season</Link>
@@ -205,76 +250,27 @@ function TeamH2H({
     (r) => r.raceA || r.raceB || r.qA || r.qB || r.sqA || r.sqB || r.sA || r.sB,
   );
   const aLeads = totals.ptsA >= totals.ptsB;
-  const [collapsed, setCollapsed] = useState(() => loadCollapsed().has(team));
-  const toggle = () => {
-    const set = loadCollapsed();
-    if (collapsed) set.delete(team);
-    else set.add(team);
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set]));
-    } catch {}
-    setCollapsed(!collapsed);
-  };
-
-  if (collapsed) {
-    return (
-      <button
-        type="button"
-        onClick={toggle}
-        className="flex w-full items-center justify-between self-start rounded-md border border-white/[0.06] bg-[#111114] px-2.5 py-2 text-left hover:border-white/15"
-      >
-        <span className="text-xs font-bold uppercase tracking-widest text-white/60">{team}</span>
-        <span className="flex items-center gap-3 text-[11px] text-white/50">
-          <span className="flex items-center gap-2 font-mono">
-            <span className={aLeads ? "font-bold text-emerald-400" : ""}>{a.split(" ").pop()}</span>
-            <span className="font-semibold text-white/80">{totals.ptsA} – {totals.ptsB}</span>
-            <span className={!aLeads ? "font-bold text-emerald-400" : ""}>{b.split(" ").pop()}</span>
-          </span>
-          <span aria-hidden>▸</span>
-        </span>
-      </button>
-    );
-  }
 
   return (
-    <div className="self-start rounded-md border border-white/[0.06] bg-[#111114] p-3">
+    <div className="min-w-0 rounded-lg border border-white/10 bg-[#111114] p-4">
       <div className="mb-2 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={toggle}
-          className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-white/60 hover:text-white"
-          aria-label={`Collapse ${team}`}
-        >
-          <span aria-hidden>▾</span>
-          {team}
-        </button>
-        <div className="text-[10px] text-white/40">{relevantRows.length} weekend{relevantRows.length === 1 ? "" : "s"}</div>
+        <h2 className="text-sm font-bold uppercase tracking-widest text-white/75">{team}</h2>
+        <div className="text-xs text-white/45">{relevantRows.length} weekend{relevantRows.length === 1 ? "" : "s"}</div>
       </div>
-      <div className="mb-2 grid grid-cols-2 gap-1.5">
+      <div className="mb-3 grid grid-cols-2 gap-2">
         <DriverBlock name={a} pts={totals.ptsA} good={aLeads} />
         <DriverBlock name={b} pts={totals.ptsB} good={!aLeads} />
       </div>
-      <div className="mb-2 grid grid-cols-4 gap-1.5 text-center text-[10px] uppercase tracking-widest text-white/50">
-        <div>
-          <div>Quali</div>
-          <div className="mt-0.5 font-mono text-sm text-white">{totals.qA}–{totals.qB}</div>
-        </div>
-        <div>
-          <div>S.Quali</div>
-          <div className="mt-0.5 font-mono text-sm text-white">{totals.sqA}–{totals.sqB}</div>
-        </div>
-        <div>
-          <div>Race</div>
-          <div className="mt-0.5 font-mono text-sm text-white">{totals.raceA}–{totals.raceB}</div>
-        </div>
-        <div>
-          <div>Sprint</div>
-          <div className="mt-0.5 font-mono text-sm text-white">{totals.sA}–{totals.sB}</div>
-        </div>
+      <p className="mb-2 text-[10px] uppercase tracking-wider text-white/40">Head-to-head wins · left driver vs right driver</p>
+      <div className="mb-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+        <H2HStat label="Qualifying" a={totals.qA} b={totals.qB} />
+        <H2HStat label="Sprint quali" a={totals.sqA} b={totals.sqB} />
+        <H2HStat label="Race" a={totals.raceA} b={totals.raceB} />
+        <H2HStat label="Sprint" a={totals.sA} b={totals.sB} />
       </div>
       {relevantRows.length > 0 && (
-        <div className="overflow-x-auto rounded border border-white/10">
-          <table className="w-full text-xs">
+        <div className="overflow-x-auto rounded-md border border-white/10">
+          <table className="w-full min-w-[380px] text-xs">
             <thead className="bg-white/5 text-[10px] uppercase tracking-widest text-white/50">
               <tr>
                 <th className="p-1.5 text-left">Track</th>
@@ -304,9 +300,18 @@ function TeamH2H({
 
 function DriverBlock({ name, pts, good }: { name: string; pts: number; good?: boolean }) {
   return (
-    <div className={"rounded border p-1.5 " + (good ? "border-emerald-500/25 bg-emerald-500/[0.035]" : "border-white/[0.05] bg-white/[0.015]")}>
-      <div className="truncate text-sm font-black">{name}</div>
-      <div className={"mt-0.5 text-xs font-semibold " + (good ? "text-emerald-400" : "text-white/60")}>{pts} pts</div>
+    <div className={"min-w-0 rounded-md border p-3 " + (good ? "border-emerald-500/25 bg-emerald-500/[0.035]" : "border-white/[0.08] bg-white/[0.02]")}>
+      <div className="truncate text-sm font-bold">{name}</div>
+      <div className={"mt-1 text-xs font-semibold " + (good ? "text-emerald-400" : "text-white/60")}>{pts} points</div>
+    </div>
+  );
+}
+
+function H2HStat({ label, a, b }: { label: string; a: number; b: number }) {
+  return (
+    <div className="rounded-md border border-white/[0.06] bg-white/[0.02] px-2 py-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-white/45">{label}</div>
+      <div className="mt-1 font-mono text-sm font-semibold text-white">{a}–{b}</div>
     </div>
   );
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>F1 Telemetry Analyzer</title>
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.dispatchEvent(new Event('supabase-ready'))"></script>
+    <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.dispatchEvent(new Event('supabase-ready'))" onerror="window.supabaseLoadFailed=true;window.dispatchEvent(new Event('supabase-error'))"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@300;400;600;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -90,9 +90,6 @@
         </button>
         <button class="section-tab" data-target="section-grid">
           🚦 Starting Grid
-        </button>
-        <button class="section-tab" data-target="section-assignments">
-          🏎️ Teams
         </button>
         <button class="section-tab" data-target="section-notes">
           📝 Notes
@@ -198,20 +195,6 @@
           </div>
           <div class="section-body">
             <div id="startingGridContainer"></div>
-          </div>
-        </div>
-
-        <div class="collapsible-section" id="section-assignments">
-          <div class="section-header">
-            <h2 style="margin: 0; font-size: 1.05rem">
-              🏎️ Driver Team Assignments
-            </h2>
-          </div>
-          <div class="section-body">
-            <div
-              id="driver-assignments-container"
-              style="margin-top: 16px"
-            ></div>
           </div>
         </div>
 
@@ -556,6 +539,7 @@
     </div><!-- app-shell -->
 
     <script defer src="chart-theme.js"></script>
+    <script defer src="identity.js"></script>
     <script defer src="script.js"></script>
   </body>
 </html>

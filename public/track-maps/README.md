@@ -9,6 +9,6 @@ session (lowercased, spaces preserved). Examples:
     public/track-maps/são paulo.png
 
 The React shell resolves `${import.meta.env.BASE_URL}track-maps/<name>.png`,
-which works on both the Lovable-hosted site and GitHub Pages.
+which works with the configured deployment base URL.
 
 If a map file is missing the UI just shows a placeholder — no crash.
