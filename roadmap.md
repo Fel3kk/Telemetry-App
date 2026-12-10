@@ -1,4 +1,6 @@
 # Telemetry improvements
+- [x] Audit remaining legacy HTML and database optimization candidates without changing the database or removing telemetry; findings are in database-legacy-audit.md, runtime database diagnostics are unavailable.
+- [x] Repair inherited chart and retry-button preview errors and verify the preview; build OK and signed-out browser smoke check passes.
 - [x] Remove inaccurate live-speed readouts and memoize playback geometry/heatmap rendering without changing lap/delta calculations; physics, replay and cache regressions pass.
 - [x] Wire telemetry-first automatic constructors into native teammate comparisons, including custom summary identities; regression tests and desktop/mobile upload-fixture checks pass.
 - [ ] Replace every remaining legacy iframe with native React views, retaining all Chart.js graphs and their existing appearance.

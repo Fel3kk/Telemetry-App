@@ -8,6 +8,7 @@ import { AiDebrief } from "@/components/f1/AiDebrief";
 import { SeasonStats } from "@/components/f1/SeasonStats";
 import { AllTimeRecordsPage } from "@/components/f1/AllTimeRecordsPage";
 import { TelemetryComparison } from "@/components/f1/TelemetryComparison";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
   head: ({ params }) => {

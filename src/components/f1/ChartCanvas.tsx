@@ -60,7 +60,9 @@ Chart.defaults.borderColor = "rgba(255,255,255,0.065)";
 Chart.defaults.scale.grid.color = "rgba(255,255,255,0.065)";
 Chart.defaults.scale.grid.lineWidth = 1;
 Chart.defaults.scale.grid.tickLength = 5;
-Chart.defaults.scale.border.color = "rgba(255,255,255,0.16)";
+if ("border" in Chart.defaults.scale) {
+  Chart.defaults.scale.border.color = "rgba(255,255,255,0.16)";
+}
 Chart.defaults.scale.ticks.color = "#858794";
 Chart.defaults.scale.ticks.padding = 8;
 Chart.defaults.scale.ticks.font = { family: '"JetBrains Mono", monospace', size: 10 };
@@ -82,7 +84,9 @@ export function ChartCanvas({ config, plugins = [], className = "" }: { config: 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const chart = new Chart(canvas.getContext("2d")!, { ...config, plugins });
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const chart = new Chart(context, { ...config, plugins });
     return () => chart.destroy();
   }, [config, plugins]);
   return <canvas ref={ref} className={className} role="img" />;
