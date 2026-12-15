@@ -21,6 +21,7 @@ import {
   Route as RouteIcon,
   Timer,
   Trophy,
+  Wrench,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -69,6 +70,12 @@ const GROUPS = [
     label: "Race Telemetry & Analysis",
     icon: Flag,
     views: ["race-story", "compare", "graphs", "data", "ai-debrief"],
+  },
+  {
+    id: "engineering",
+    label: "Race Engineering",
+    icon: Wrench,
+    views: ["race-engineering"],
   },
   {
     id: "quali",
@@ -155,6 +162,12 @@ const OPTIONS: Opt[] = [
     desc: "Lap times, sectors, fuel, tyres, ERS and damage",
   },
   {
+    view: "race-engineering",
+    label: "Race Engineering",
+    icon: Wrench,
+    desc: "Theoretical best, tyre wear, fuel-corrected pace, setup notebook",
+  },
+  {
     view: "graphs",
     label: "Graphs",
     icon: ChartLine,
@@ -188,6 +201,7 @@ const ACCENTS: Record<string, string> = {
   grid: "#ff4646",
   "race-story": "#a78bfa",
   compare: "#5ad1ff",
+  "race-engineering": "#f59e0b",
   graphs: "#4bf09a",
   data: "#c3c3d0",
   practice: "#ffd15c",
@@ -753,7 +767,7 @@ function TrackPage() {
         </div>
         <div className="mb-4 overflow-x-auto pb-2 sm:overflow-visible">
           <div
-            className="flex w-max min-w-full gap-2 sm:grid sm:w-full sm:grid-cols-4"
+            className="flex w-max min-w-full gap-2 sm:grid sm:w-full sm:grid-cols-3 lg:grid-cols-5"
             role="tablist"
             aria-label="Track sections"
             aria-orientation="horizontal"

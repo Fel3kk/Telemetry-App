@@ -7,6 +7,7 @@ import { AiDebrief } from "@/components/f1/AiDebrief";
 import { SeasonStats } from "@/components/f1/SeasonStats";
 import { AllTimeRecordsPage } from "@/components/f1/AllTimeRecordsPage";
 import { TelemetryComparison } from "@/components/f1/TelemetryComparison";
+import { RaceEngineering } from "@/components/f1/RaceEngineering";
 import { AnalyzerView } from "@/components/f1/AnalyzerView";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
@@ -39,6 +40,7 @@ const LABELS: Record<string, string> = {
   grid: "Starting Grid",
   "race-story": "Race Story",
   compare: "Telemetry Comparison",
+  "race-engineering": "Race Engineering",
   graphs: "Graphs",
   data: "Laps",
   practice: "Practice",
@@ -102,6 +104,8 @@ function ViewPage() {
           <SeasonStats season={Number(season)} />
         ) : view === "compare" ? (
           <TelemetryComparison season={Number(season)} track={track} cat={cat} />
+        ) : view === "race-engineering" ? (
+          <RaceEngineering season={Number(season)} track={track} />
         ) : (
           <AnalyzerView season={Number(season)} track={track} view={view} cat={cat} />
         )}

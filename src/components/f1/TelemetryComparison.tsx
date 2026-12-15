@@ -310,13 +310,7 @@ function ComparisonPanel({
           ) : (
             <p className="text-muted-foreground">Lap times were not recorded for this pair.</p>
           )}
-          <LapMatrix
-            rows={rows}
-            activeLap={activeLap}
-            onActiveLapChange={setActiveLap}
-            playerName={player.name}
-            rivalName={rival.name}
-          />
+          <LapMatrix rows={rows} playerName={player.name} rivalName={rival.name} />
         </>
       )}
     </section>
@@ -434,14 +428,10 @@ function SummaryMetric({
 
 function LapMatrix({
   rows,
-  activeLap,
-  onActiveLapChange,
   playerName,
   rivalName,
 }: {
   rows: ComparisonLapRow[];
-  activeLap: number | null;
-  onActiveLapChange: (lap: number | null) => void;
   playerName: string;
   rivalName: string;
 }) {
@@ -476,11 +466,7 @@ function LapMatrix({
           {rows.map((row) => (
             <tr
               key={row.lap}
-              className={`border-t border-border transition-colors ${activeLap === row.lap ? "bg-primary/15" : "hover:bg-accent/40"} ${row.excluded ? "text-muted-foreground" : ""}`}
-              onMouseEnter={() => onActiveLapChange(row.lap)}
-              onMouseLeave={() => onActiveLapChange(null)}
-              onFocus={() => onActiveLapChange(row.lap)}
-              onBlur={() => onActiveLapChange(null)}
+              className={`border-t border-border transition-colors hover:bg-accent/40 ${row.excluded ? "text-muted-foreground" : ""}`}
             >
               <td className="p-2 text-left font-semibold">
                 <span>Lap {row.lap}</span>
