@@ -1,18 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { compareLaps, comparisonDrivers, formatComparisonChartValue, formatComparisonDelta, formatComparisonValue, metricValue, type ComparisonDriver } from "./telemetry-comparison";
+import {
+  compareLaps,
+  comparisonDrivers,
+  comparisonSummary,
+  formatComparisonChartValue,
+  formatComparisonDelta,
+  formatComparisonValue,
+  metricValue,
+  type ComparisonDriver,
+} from "./telemetry-comparison";
 
 describe("retained player and AI telemetry comparisons", () => {
-  const you: ComparisonDriver = { name: "Piotr Feledziak", lap_history: [{ lap: 1, lap_time: "1:30.000", fuel_kg: 32 }, { lap: 3, lap_time: "1:31.000", tyre_wear: { FL: 60 } }] };
-  const rival: ComparisonDriver = { name: "Alonso", lap_history: [{ lap: 1, lap_time: "1:31.000", fuel_kg: 33 }, { lap: 2, lap_time: "1:30.000" }, { lap: 3, lap_time: "1:29.000", tyre_wear: { FL: 80 } }] };
+  const you: ComparisonDriver = {
+    name: "Piotr Feledziak",
+    lap_history: [
+      { lap: 1, lap_time: "1:30.000", fuel_kg: 32 },
+      { lap: 3, lap_time: "1:31.000", tyre_wear: { FL: 60 } },
+    ],
+  };
+  const rival: ComparisonDriver = {
+    name: "Alonso",
+    lap_history: [
+      { lap: 1, lap_time: "1:31.000", fuel_kg: 33 },
+      { lap: 2, lap_time: "1:30.000" },
+      { lap: 3, lap_time: "1:29.000", tyre_wear: { FL: 80 } },
+    ],
+  };
   it("pairs recorded lap numbers rather than shifting missing laps", () => {
-    expect(compareLaps(you, rival, "lap_time", false).map((r) => [r.lap, r.delta])).toEqual([[1, -1], [2, null], [3, 2]]);
+    expect(compareLaps(you, rival, "lap_time", false).map((r) => [r.lap, r.delta])).toEqual([
+      [1, -1],
+      [2, null],
+      [3, 2],
+    ]);
   });
   it("uses retained opponent fuel and tyre wear", () => {
     expect(compareLaps(you, rival, "fuel_kg", false)[0]?.delta).toBe(-1);
     expect(compareLaps(you, rival, "tyre_wear.FL", false)[2]?.delta).toBe(-20);
   });
   it("formats lap times, units, and metric deltas for display", () => {
-    expect(formatComparisonValue(72.213, "lap_time")).toBe("1:12.213");
+    expect(formatComparisonValue(72.213, "lap_time")).toBe("1:12:213");
     expect(formatComparisonValue(60, "tyre_wear.FL")).toBe("60.00%");
     expect(formatComparisonDelta(-0.123, "lap_time")).toBe("-0.123 s");
     expect(formatComparisonChartValue(0.123, "delta")).toBe("+0.123 s");
@@ -25,11 +51,84 @@ describe("retained player and AI telemetry comparisons", () => {
     const p = { ...you, lap_history: [{ lap: 1, lap_time: "1:30.000", pit_status: 1 }] };
     expect(compareLaps(p, rival, "lap_time", true)[0]?.delta).toBeNull();
     expect(compareLaps(p, rival, "lap_time", false)[0]?.delta).toBe(-1);
-    expect(compareLaps({ ...p, lap_history: [{ lap: 1, lap_time: "1:30.000", sc_status: 2 }] }, rival, "lap_time", true)[0]?.excluded).toBe(true);
+    expect(
+      compareLaps(
+        { ...p, lap_history: [{ lap: 1, lap_time: "1:30.000", sc_status: 2 }] },
+        rival,
+        "lap_time",
+        true,
+      )[0]?.excluded,
+    ).toBe(true);
+  });
+  it("excludes invalid, in, out, and immediately post-pit laps in clean-lap mode", () => {
+    const flagged: ComparisonDriver = {
+      name: "Flagged",
+      lap_history: [
+        { lap: 1, lap_time: "1:30.000", is_valid: false },
+        { lap: 2, lap_time: "1:30.000", in_lap: true },
+        { lap: 3, lap_time: "1:30.000", out_lap: true },
+        { lap: 4, lap_time: "1:30.000", pit_status: 1 },
+        { lap: 5, lap_time: "1:30.000" },
+      ],
+    };
+    const rows = compareLaps(flagged, rival, "lap_time", true);
+    expect(rows.map((row) => row.excluded)).toEqual([true, true, true, true, true]);
+  });
+  it("summarizes paired laps and best-lap gap without shifting unmatched laps", () => {
+    const player: ComparisonDriver = {
+      name: "Player",
+      lap_history: [
+        { lap: 1, lap_time: "1:10.000" },
+        { lap: 3, lap_time: "1:11.000" },
+      ],
+    };
+    const opponent: ComparisonDriver = {
+      name: "Opponent",
+      lap_history: [
+        { lap: 1, lap_time: "1:11.000" },
+        { lap: 2, lap_time: "1:10.500" },
+        { lap: 3, lap_time: "1:12.000" },
+      ],
+    };
+    expect(comparisonSummary(compareLaps(player, opponent, "lap_time", false))).toEqual({
+      pairedLaps: 2,
+      fasterLaps: 2,
+      slowerLaps: 0,
+      averageDelta: -1,
+      bestLapGap: -0.5,
+    });
   });
   it("prefers complete opponent telemetry over race-story timing fallbacks", () => {
-    const drivers = comparisonDrivers({ id: "s", driver_name: you.name, track_name: "Zandvoort", category: "Race", lap_history: you.lap_history, other_driver_lap_histories: [rival], race_story: { driver_lap_times: [{ name: rival.name, laps: [{ ms: 120000 }] }] } });
+    const drivers = comparisonDrivers({
+      id: "s",
+      driver_name: you.name,
+      track_name: "Zandvoort",
+      category: "Race",
+      lap_history: you.lap_history,
+      other_driver_lap_histories: [rival],
+      race_story: { driver_lap_times: [{ name: rival.name, laps: [{ ms: 120000 }] }] },
+    });
     expect(drivers[1]?.lap_history[0]?.fuel_kg).toBe(33);
     expect(rival.lap_history).toHaveLength(3);
+  });
+  it("uses recorded car numbers from race classification without inferring missing values", () => {
+    const drivers = comparisonDrivers({
+      id: "numbered",
+      driver_name: "Player",
+      category: "Race",
+      track_name: "Zandvoort",
+      lap_history: [{ lap: 1, lap_time: "1:30.000" }],
+      other_driver_lap_histories: [
+        { name: "Rival", lap_history: [{ lap: 1, lap_time: "1:31.000" }] },
+      ],
+      race_story: {
+        classification: [
+          { name: "Player", car_number: 16 },
+          { name: "Rival", number: "14" },
+        ],
+      },
+    });
+
+    expect(drivers.map((driver) => driver.car_number)).toEqual([16, "14"]);
   });
 });

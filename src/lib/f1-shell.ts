@@ -244,22 +244,6 @@ export function trackMapUrl(name: string) {
 export function trackMapFallbackUrl(name: string) {
   return `${BASE}track-maps/${trackSlug(name)}.png`;
 }
-export function appEmbedUrl(params: { season: number; track: string; view: string; cat?: string }) {
-  const qp = new URLSearchParams();
-  qp.set("season", String(params.season));
-  qp.set("track", params.track);
-  qp.set("view", params.view);
-  if (params.cat) qp.set("cat", params.cat);
-  return `${BASE}app/embed.html?${qp.toString()}`;
-}
-export function appManageUrl() {
-  return `${BASE}app/embed.html`;
-}
-export function appUploadUrl(season: number) {
-  const qp = new URLSearchParams({ season: String(season), view: "upload" });
-  return `${BASE}app/embed.html?${qp.toString()}`;
-}
-
 const TRACK_FLAGS: Record<string, string> = {
   melbourne: "🇦🇺", shanghai: "🇨🇳", suzuka: "🇯🇵", sakhir: "🇧🇭",
   jeddah: "🇸🇦", miami: "🇺🇸", imola: "🇮🇹", monaco: "🇲🇨",

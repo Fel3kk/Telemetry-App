@@ -1412,6 +1412,8 @@ function buildRaceStory(rootData, playerName, playerTeam, classification_data) {
       position: fc.position || null,
       name: String(e["driver-name"] || "").toUpperCase(),
       team: e.team || "",
+      car_number:
+        e["car-number"] ?? e.car_number ?? e["driver-number"] ?? e.number ?? null,
       laps: fc["num-laps"] || 0,
       time_s: fc["total-race-time"] || 0,
       time_str: fc["total-race-time-str"] || "",
@@ -1449,6 +1451,8 @@ function buildRaceStory(rootData, playerName, playerTeam, classification_data) {
   const driver_lap_times = (classification_data || []).map((e) => ({
     name: String(e["driver-name"] || "").toUpperCase(),
     team: e.team || "",
+    car_number:
+      e["car-number"] ?? e.car_number ?? e["driver-number"] ?? e.number ?? null,
     laps: (e["lap-time-history"]?.["lap-history-data"] || []).map((l, i) => ({
       lap: i + 1,
       ms: l["lap-time-in-ms"] || 0,
@@ -1894,6 +1898,8 @@ function processTelemetryData(data) {
                     e["driver-name"] || e.name || "UNKNOWN",
                   ).toUpperCase(),
                   team: e.team || e["team-name"] || "",
+                  car_number:
+                    e["car-number"] ?? e.car_number ?? e["driver-number"] ?? e.number ?? null,
 
                   position:
                     e["final-classification"]?.["position"] ||
@@ -1926,6 +1932,8 @@ function processTelemetryData(data) {
                       e.name || e.driver_name || "UNKNOWN",
                     ).toUpperCase(),
                     team: e.team || e["team-name"] || "",
+                    car_number:
+                      e["car-number"] ?? e.car_number ?? e["driver-number"] ?? e.number ?? null,
                     position:
                       e["final-classification"]?.["position"] ||
                       e["track-position"] ||
@@ -2006,6 +2014,12 @@ function processTelemetryData(data) {
             return {
               name,
               team: entry.team || entry["team-name"] || "",
+              car_number:
+                entry["car-number"] ??
+                entry.car_number ??
+                entry["driver-number"] ??
+                entry.number ??
+                null,
               position:
                 entry["final-classification"]?.position ??
                 entry["track-position"] ??
@@ -3789,9 +3803,7 @@ function renderDriverComparisonControls() {
 
   const availableDrivers = getAvailableComparisonDrivers();
   const selectedDrivers = getSelectedComparisonDrivers();
-  document
-    .querySelectorAll("#graphsDriverComparison, #lapsDriverComparison")
-    .forEach((container) => {
+  document.querySelectorAll("#lapsDriverComparison").forEach((container) => {
       container.replaceChildren();
       const heading = document.createElement("span");
       heading.className = "driver-comparison-label";
@@ -3842,89 +3854,11 @@ function renderDriverComparisonControls() {
       });
       container.appendChild(choices);
 
-      if (container.id === "graphsDriverComparison" && selectedDrivers.length) {
-        const palettePanel = document.createElement("div");
-        palettePanel.className = "driver-comparison-palette-panel";
-        const paletteHeading = document.createElement("span");
-        paletteHeading.className = "driver-comparison-palette-heading";
-        paletteHeading.textContent = "Graph colors · choose a swatch";
-        palettePanel.appendChild(paletteHeading);
-
-        selectedDrivers.forEach((driver) => {
-          const colorRow = document.createElement("div");
-          colorRow.className = "driver-comparison-color-row";
-          const driverLabel = document.createElement("span");
-          driverLabel.className = "driver-comparison-color-name";
-          driverLabel.textContent = driver.name;
-          colorRow.appendChild(driverLabel);
-
-          const swatches = document.createElement("div");
-          swatches.className = "driver-comparison-swatches";
-          swatches.setAttribute("role", "group");
-          swatches.setAttribute(
-            "aria-label",
-            `Graph color for ${driver.name}`,
-          );
-          const selectedColor = getComparisonDriverColor(driver);
-          DRIVER_COMPARISON_PALETTE.forEach(({ name, color }) => {
-            const swatch = document.createElement("button");
-            swatch.type = "button";
-            swatch.className = "driver-comparison-swatch";
-            swatch.style.backgroundColor = color;
-            swatch.setAttribute("aria-pressed", String(color === selectedColor));
-            swatch.setAttribute(
-              "aria-label",
-              `Use ${name} for ${driver.name}`,
-            );
-            swatch.title = `${name} · ${driver.name}`;
-            if (color === selectedColor) swatch.classList.add("is-selected");
-            swatch.addEventListener("click", () => {
-              setComparisonDriverColor(driver, color);
-              renderContent();
-            });
-            swatches.appendChild(swatch);
-          });
-          colorRow.appendChild(swatches);
-          palettePanel.appendChild(colorRow);
-        });
-        container.appendChild(palettePanel);
-      }
-
       const hint = document.createElement("span");
       hint.className = "driver-comparison-hint";
-      hint.textContent =
-        container.id === "lapsDriverComparison"
-          ? `Choose up to ${MAX_COMPARED_DRIVERS} opponents · Δ = opponent − player · + slower / − faster`
-          : `Select up to ${MAX_COMPARED_DRIVERS} opponents · choose a swatch to change graph colors`;
+      hint.textContent = `Choose up to ${MAX_COMPARED_DRIVERS} opponents · Δ = opponent − player · + slower / − faster`;
       container.appendChild(hint);
     });
-}
-
-function comparisonLineDatasets(lapNumbers, label, valueForLap) {
-  return getSelectedComparisonDrivers().map((driver) => {
-    const color = getComparisonDriverColor(driver);
-    const byLap = new Map();
-    driver.lap_history.forEach((entry) => {
-      const lap = Number(entry.lap);
-      if (!byLap.has(lap)) byLap.set(lap, entry);
-    });
-    return {
-      label: `${driver.name} · ${label}`,
-      data: lapNumbers.map((lapNumber) => {
-        const lap = byLap.get(Number(lapNumber));
-        if (!lap) return null;
-        const value = valueForLap(lap);
-        return Number.isFinite(value) ? value : null;
-      }),
-      borderColor: color,
-      backgroundColor: `${color}22`,
-      tension: 0.4,
-      fill: false,
-      spanGaps: false,
-      borderWidth: 2,
-      pointRadius: 1,
-    };
-  });
 }
 
 function renderCharts() {
@@ -3968,12 +3902,7 @@ function renderCharts() {
     fastestLapLap = lapNumbers[bestIdx];
   }
 
-  const comparisonLapTimes = getSelectedComparisonDrivers().flatMap((driver) =>
-    driver.lap_history
-      .map((lap) => timeStringToSeconds(lap.lap_time))
-      .filter((value) => Number.isFinite(value) && value > 0),
-  );
-  const validLapTimes = [...lapTimes, ...comparisonLapTimes].filter(
+  const validLapTimes = lapTimes.filter(
     (value) => typeof value === "number" && value > 0,
   );
 
@@ -4018,9 +3947,6 @@ function renderCharts() {
           fill: true,
           spanGaps: false,
         },
-        ...comparisonLineDatasets(lapNumbers, "lap time", (lap) =>
-          timeStringToSeconds(lap.lap_time),
-        ),
       ],
     },
     true,
@@ -4054,12 +3980,6 @@ function renderCharts() {
   const fuelValues = laps
     .map((l) => l.fuel_kg)
     .filter((v) => typeof v === "number" && !isNaN(v));
-  getSelectedComparisonDrivers().forEach((driver) => {
-    driver.lap_history.forEach((lap) => {
-      const fuel = Number(lap.fuel_kg);
-      if (Number.isFinite(fuel)) fuelValues.push(fuel);
-    });
-  });
   if (fuelValues.length > 0) {
     const sumFuel = fuelValues.reduce((a, b) => a + b, 0);
     const avgFuel = sumFuel / fuelValues.length;
@@ -4087,11 +4007,6 @@ function renderCharts() {
           tension: 0.4,
           fill: true,
         },
-        ...comparisonLineDatasets(
-          lapNumbers,
-          "fuel",
-          (lap) => Number(lap.fuel_kg),
-        ),
       ],
     },
     false,
@@ -4122,35 +4037,6 @@ function renderCharts() {
     const consumed = Math.max(0, prevFuel - laps[i].fuel_kg);
     fuelConsumption.push(parseFloat(consumed.toFixed(2)));
   }
-  const comparisonFuelConsumption = getSelectedComparisonDrivers().map(
-    (driver) => {
-      const byLap = new Map();
-      const history = driver.lap_history;
-      let previousFuel =
-        Number(driver.starting_fuel) ||
-        (history.length > 0 ? Number(history[0].fuel_kg) : 0);
-      history.forEach((lap) => {
-        const fuel = Number(lap.fuel_kg);
-        byLap.set(
-          Number(lap.lap),
-          Number.isFinite(fuel) ? Number(Math.max(0, previousFuel - fuel).toFixed(2)) : null,
-        );
-        if (Number.isFinite(fuel)) previousFuel = fuel;
-      });
-      const color = getComparisonDriverColor(driver);
-      return {
-        label: `${driver.name} · Fuel consumed`,
-        data: lapNumbers.map((lapNumber) => byLap.get(Number(lapNumber)) ?? null),
-        borderColor: color,
-        backgroundColor: `${color}22`,
-        tension: 0.4,
-        fill: false,
-        spanGaps: false,
-        borderWidth: 2,
-      };
-    },
-  );
-
   createChart(
     "fuelConsumptionChart",
     "line",
@@ -4165,7 +4051,6 @@ function renderCharts() {
           tension: 0.4,
           fill: true,
         },
-        ...comparisonFuelConsumption,
       ],
     },
     false,
@@ -4174,13 +4059,6 @@ function renderCharts() {
       const valid = fuelConsumption.filter(
         (v) => typeof v === "number" && !isNaN(v) && v > 0,
       );
-      comparisonFuelConsumption.forEach((dataset) => {
-        dataset.data.forEach((value) => {
-          if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-            valid.push(value);
-          }
-        });
-      });
       let minF = null;
       let maxF = null;
       if (valid.length > 0) {
@@ -4286,14 +4164,6 @@ function renderCharts() {
           segment: { borderColor: (context) => wearColor(context.p1.parsed.y, "#f4f4f5") },
           pointBackgroundColor: (context) => wearColor(context.parsed.y, "#f4f4f5"),
         },
-        ...comparisonLineDatasets(lapNumbers, "average tyre wear", (lap) => {
-          const values = Object.values(lap.tyre_wear || {})
-            .map(Number)
-            .filter(Number.isFinite);
-          return values.length
-            ? values.reduce((sum, value) => sum + value, 0) / values.length
-            : null;
-        }),
       ],
     },
     false,
@@ -4316,14 +4186,6 @@ function renderCharts() {
   const sectorValues = []
     .concat(s1, s2, s3)
     .filter((v) => typeof v === "number" && v > 0);
-  getSelectedComparisonDrivers().forEach((driver) => {
-    driver.lap_history.forEach((lap) => {
-      ["s1", "s2", "s3"].forEach((sector) => {
-        const value = timeStringToSeconds(lap[sector]);
-        if (Number.isFinite(value) && value > 0) sectorValues.push(value);
-      });
-    });
-  });
   let sectorMin = null;
   let sectorMax = null;
   if (sectorValues.length > 0) {
@@ -4388,26 +4250,6 @@ function renderCharts() {
           spanGaps: false,
           borderWidth: 2,
         },
-        ...getSelectedComparisonDrivers().flatMap((driver) => {
-          const color = getComparisonDriverColor(driver);
-          return ["s1", "s2", "s3"].map((sector, sectorIndex) => ({
-            label: `${driver.name} · S${sectorIndex + 1}`,
-            data: lapNumbers.map((lapNumber) => {
-              const lap = driver.lap_history.find(
-                (entry) => Number(entry.lap) === Number(lapNumber),
-              );
-              const value = lap ? timeStringToSeconds(lap[sector]) : null;
-              return Number.isFinite(value) && value > 0 ? value : null;
-            }),
-            borderColor: color,
-            backgroundColor: `${color}22`,
-            tension: 0.4,
-            fill: false,
-            spanGaps: false,
-            borderWidth: 1.5,
-            borderDash: [4, 3],
-          }));
-        }),
       ],
     },
     true,
@@ -4453,35 +4295,6 @@ function renderCharts() {
           backgroundColor: "rgba(255, 107, 107, 0.75)",
           borderWidth: 1,
         },
-        ...getSelectedComparisonDrivers().flatMap((driver) => {
-          const color = getComparisonDriverColor(driver);
-          return [
-            {
-              label: `${driver.name} · Deployed`,
-              data: lapNumbers.map((lapNumber) => {
-                const lap = driver.lap_history.find(
-                  (entry) => Number(entry.lap) === Number(lapNumber),
-                );
-                return lap ? Number(lap.ers_deployed_j) / 1000000 : null;
-              }),
-              backgroundColor: `${color}aa`,
-              borderColor: color,
-              borderWidth: 1,
-            },
-            {
-              label: `${driver.name} · Remaining`,
-              data: lapNumbers.map((lapNumber) => {
-                const lap = driver.lap_history.find(
-                  (entry) => Number(entry.lap) === Number(lapNumber),
-                );
-                return lap ? Number(lap.ers_remaining_j) / 1000000 : null;
-              }),
-              backgroundColor: `${color}55`,
-              borderColor: color,
-              borderWidth: 1,
-            },
-          ];
-        }),
       ],
     },
     false,

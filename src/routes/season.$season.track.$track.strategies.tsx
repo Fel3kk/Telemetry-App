@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
+import { TyreStrategyTimeline } from "@/components/f1/TyreStrategyTimeline";
 import { titleCaseTrack, trackSlug } from "@/lib/f1-shell";
 import {
   COMPOUNDS,
@@ -155,6 +156,8 @@ function StrategiesPage() {
             {err}
           </div>
         )}
+
+        <TyreStrategyTimeline season={Number(season)} track={track} cat={cat} />
 
         {draft && (
           <div className="mb-6 rounded-lg border border-red-500/40 bg-white/[0.03] p-4">
