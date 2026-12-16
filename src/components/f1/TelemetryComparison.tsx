@@ -37,26 +37,11 @@ import { TEAM_COLORS } from "@/lib/team-colors";
 export function TelemetryComparison(props: { season: number; track: string; cat?: string }) {
   const [owner, setOwner] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) setAuthError(error.message);
-        setOwner(data.session?.user.id ?? null);
-        setReady(true);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setAuthError(error instanceof Error ? error.message : String(error));
-        setReady(true);
-      });
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       setOwner(session?.user.id ?? null);
-      setAuthError(null);
       setReady(true);
     });
     return () => {
@@ -65,12 +50,6 @@ export function TelemetryComparison(props: { season: number; track: string; cat?
     };
   }, []);
   if (!ready) return <p role="status">Loading saved telemetry…</p>;
-  if (authError)
-    return (
-      <p role="alert" className="text-destructive">
-        Could not check your account: {authError}
-      </p>
-    );
   if (!owner)
     return <p className="text-muted-foreground">Sign in to compare your saved telemetry.</p>;
   return <ComparisonPanel {...props} owner={owner} />;
@@ -319,7 +298,6 @@ function ComparisonPanel({
 
 function DriverSummaryCard({ driver, label }: { driver: ComparisonDriver; label: string }) {
   const compounds = compoundSequence(driver);
-  const number = driver.car_number == null ? null : String(driver.car_number).trim();
   const teamColorValue = teamColor(driver);
   return (
     <article
@@ -334,13 +312,6 @@ function DriverSummaryCard({ driver, label }: { driver: ComparisonDriver; label:
           </div>
           <h2 className="truncate text-base font-black">{driver.name}</h2>
         </div>
-        <span
-          className="rounded-md px-2 py-1 font-mono text-sm font-bold"
-          style={{ backgroundColor: `${teamColorValue}22`, color: teamColorValue }}
-          title={driver.team ? canonicalTeam(driver.team) : "Team not recorded"}
-        >
-          {number ? `#${number}` : "Car number not recorded"}
-        </span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span

@@ -3,6 +3,7 @@ import {
   compareLaps,
   comparisonDrivers,
   comparisonSummary,
+  compoundSequence,
   formatComparisonChartValue,
   formatComparisonDelta,
   formatComparisonValue,
@@ -111,24 +112,70 @@ describe("retained player and AI telemetry comparisons", () => {
     expect(drivers[1]?.lap_history[0]?.fuel_kg).toBe(33);
     expect(rival.lap_history).toHaveLength(3);
   });
-  it("uses recorded car numbers from race classification without inferring missing values", () => {
-    const drivers = comparisonDrivers({
-      id: "numbered",
-      driver_name: "Player",
-      category: "Race",
-      track_name: "Zandvoort",
-      lap_history: [{ lap: 1, lap_time: "1:30.000" }],
-      other_driver_lap_histories: [
-        { name: "Rival", lap_history: [{ lap: 1, lap_time: "1:31.000" }] },
-      ],
-      race_story: {
-        classification: [
-          { name: "Player", car_number: 16 },
-          { name: "Rival", number: "14" },
+  it("ignores malformed optional telemetry in a standings-only session", () => {
+    const session = JSON.parse(
+      JSON.stringify({
+        id: "standings-only",
+        driver_name: "Player",
+        category: "Race",
+        track_name: "Melbourne",
+        starting_position: null,
+        finishing_position: 1,
+        lap_history: [],
+        other_driver_lap_histories: [
+          null,
+          { name: "Rival", lap_history: null },
+          { name: "No lap history" },
+          { name: "Recorded rival", lap_history: [null, { lap: 1, lap_time: "1:30.000" }] },
         ],
-      },
-    });
+        race_story: {
+          classification: [null, { name: "Player", position: 1 }],
+          driver_lap_times: [null, { name: "Rival", laps: null }, { name: "Missing laps" }],
+        },
+      }),
+    );
 
-    expect(drivers.map((driver) => driver.car_number)).toEqual([16, "14"]);
+    expect(comparisonDrivers(session)).toEqual([
+      {
+        name: "Recorded rival",
+        lap_history: [{ lap: 1, lap_time: "1:30.000" }],
+        position: undefined,
+        grid_position: undefined,
+      },
+    ]);
+  });
+  it("ignores non-array driver histories and missing race-story laps", () => {
+    const session = JSON.parse(
+      JSON.stringify({
+        id: "malformed",
+        driver_name: "Player",
+        category: "Race",
+        track_name: "Melbourne",
+        lap_history: null,
+        other_driver_lap_histories: {},
+        race_story: { driver_lap_times: [{ name: "Rival" }] },
+      }),
+    );
+
+    expect(comparisonDrivers(session)).toEqual([]);
+  });
+  it("skips null and incomplete lap items in comparison and compound helpers", () => {
+    const player = JSON.parse(
+      JSON.stringify({
+        name: "Player",
+        lap_history: [
+          null,
+          { lap: null, current_tyre_compound: "Wet" },
+          { lap: 2, lap_time: "1:30.000", current_tyre_compound: "Soft" },
+        ],
+      }),
+    );
+    const rival = JSON.parse(JSON.stringify({ name: "Rival", lap_history: null }));
+
+    expect(
+      compareLaps(player, rival, "lap_time", false).map((row) => [row.lap, row.player]),
+    ).toEqual([[2, 90]]);
+    expect(compoundSequence(player)).toEqual(["Soft"]);
+    expect(compoundSequence(rival)).toEqual([]);
   });
 });

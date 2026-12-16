@@ -25,7 +25,6 @@ export type ComparisonDriver = {
   team?: string;
   position?: number | string | null;
   grid_position?: number | string | null;
-  car_number?: number | string | null;
   lap_history: TelemetryLap[];
 };
 
@@ -33,8 +32,6 @@ type RaceStoryEntry = {
   name?: string;
   team?: string;
   position?: number | string | null;
-  car_number?: number | string | null;
-  number?: number | string | null;
 };
 
 export type ComparisonSession = {
@@ -55,7 +52,6 @@ export type ComparisonSession = {
     driver_lap_times?: {
       name: string;
       team?: string;
-      car_number?: number | string | null;
       laps: {
         lap?: number;
         ms: number;
@@ -76,12 +72,31 @@ export function seconds(value: unknown): number | null {
 }
 
 function findDriverEntry(entries: RaceStoryEntry[] | undefined, name: string) {
-  return entries?.find((entry) => entry.name && driverMatches(entry.name, name));
+  return Array.isArray(entries)
+    ? entries.find(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          typeof entry.name === "string" &&
+          driverMatches(entry.name, name),
+      )
+    : undefined;
 }
 
-function carNumberOf(entry: RaceStoryEntry | ComparisonDriver | undefined) {
-  if (!entry) return undefined;
-  return entry.car_number ?? ("number" in entry ? entry.number : undefined);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTelemetryLap(value: unknown): value is TelemetryLap {
+  return isRecord(value) && typeof value.lap === "number" && Number.isFinite(value.lap);
+}
+
+function telemetryLaps(value: unknown): TelemetryLap[] {
+  return Array.isArray(value) ? value.filter(isTelemetryLap) : [];
+}
+
+function isComparisonDriver(value: unknown): value is ComparisonDriver {
+  return isRecord(value) && typeof value.name === "string";
 }
 
 function sectorFromMilliseconds(value: number | undefined) {
@@ -95,38 +110,51 @@ export function comparisonDrivers(session: ComparisonSession): ComparisonDriver[
   const playerName = story?.player_name || session.driver_name;
   const playerClassification = findDriverEntry(story?.classification, playerName);
   const playerGrid = findDriverEntry(story?.starting_grid, playerName);
+  const otherDrivers = Array.isArray(session.other_driver_lap_histories)
+    ? session.other_driver_lap_histories.filter(isComparisonDriver)
+    : [];
   const detailed: ComparisonDriver[] = [
     {
       name: playerName,
       team: story?.player_team || playerClassification?.team || undefined,
       position: playerClassification?.position ?? session.finishing_position,
       grid_position: playerGrid?.position ?? session.starting_position,
-      car_number: carNumberOf(playerClassification),
-      lap_history: session.lap_history ?? [],
+      lap_history: telemetryLaps(session.lap_history),
     },
-    ...(session.other_driver_lap_histories ?? []).map((driver) => {
+    ...otherDrivers.map((driver) => {
       const classification = findDriverEntry(story?.classification, driver.name);
       const grid = findDriverEntry(story?.starting_grid, driver.name);
       return {
         ...driver,
+        lap_history: telemetryLaps(driver.lap_history),
         position: driver.position ?? classification?.position,
         grid_position: grid?.position,
-        car_number: driver.car_number ?? carNumberOf(classification),
       };
     }),
   ];
 
-  for (const entry of story?.driver_lap_times ?? []) {
+  const driverLapTimes = Array.isArray(story?.driver_lap_times)
+    ? story.driver_lap_times.filter(
+        (entry): entry is NonNullable<typeof entry> =>
+          isRecord(entry) && typeof entry.name === "string",
+      )
+    : [];
+  for (const entry of driverLapTimes) {
     const existing = detailed.find((driver) => driverMatches(driver.name, entry.name));
     if (existing?.lap_history.length) continue;
-    const laps = entry.laps.map((lap, index) => ({
-      lap: lap.lap ?? index + 1,
-      ms: lap.ms,
-      s1: sectorFromMilliseconds(lap.s1),
-      s2: sectorFromMilliseconds(lap.s2),
-      s3: sectorFromMilliseconds(lap.s3),
-      is_valid: lap.valid,
-    }));
+    const laps = (Array.isArray(entry.laps) ? entry.laps.filter(isRecord) : []).map(
+      (lap, index) => ({
+        lap:
+          typeof lap.lap === "number" && Number.isFinite(lap.lap) && lap.lap > 0
+            ? lap.lap
+            : index + 1,
+        ms: typeof lap.ms === "number" ? lap.ms : undefined,
+        s1: sectorFromMilliseconds(typeof lap.s1 === "number" ? lap.s1 : undefined),
+        s2: sectorFromMilliseconds(typeof lap.s2 === "number" ? lap.s2 : undefined),
+        s3: sectorFromMilliseconds(typeof lap.s3 === "number" ? lap.s3 : undefined),
+        is_valid: typeof lap.valid === "boolean" ? lap.valid : undefined,
+      }),
+    );
     const classification = findDriverEntry(story?.classification, entry.name);
     const grid = findDriverEntry(story?.starting_grid, entry.name);
     if (existing) {
@@ -134,19 +162,20 @@ export function comparisonDrivers(session: ComparisonSession): ComparisonDriver[
       existing.team ||= entry.team || classification?.team;
       existing.position ??= classification?.position;
       existing.grid_position ??= grid?.position;
-      existing.car_number ??= entry.car_number ?? carNumberOf(classification);
     } else {
       detailed.push({
         name: entry.name,
         team: entry.team || classification?.team,
         position: classification?.position,
         grid_position: grid?.position,
-        car_number: entry.car_number ?? carNumberOf(classification),
         lap_history: laps,
       });
     }
   }
-  return detailed.filter((driver) => driver.lap_history.length > 0);
+  return detailed.flatMap((driver) => {
+    const lap_history = telemetryLaps(driver?.lap_history);
+    return lap_history.length ? [{ ...driver, lap_history }] : [];
+  });
 }
 
 export type Metric =
@@ -276,8 +305,10 @@ export function compareLaps(
   metric: Metric,
   cleanOnly: boolean,
 ): ComparisonLapRow[] {
-  const playerLaps = new Map(player.lap_history.map((lap) => [Number(lap.lap), lap]));
-  const rivalLaps = new Map(rival.lap_history.map((lap) => [Number(lap.lap), lap]));
+  const playerLaps = new Map(
+    telemetryLaps(player?.lap_history).map((lap) => [Number(lap.lap), lap]),
+  );
+  const rivalLaps = new Map(telemetryLaps(rival?.lap_history).map((lap) => [Number(lap.lap), lap]));
   const lapNumbers = [...new Set([...playerLaps.keys(), ...rivalLaps.keys()])]
     .filter((lap) => lap > 0)
     .sort((a, b) => a - b);
@@ -332,7 +363,7 @@ export function comparisonSummary(rows: ComparisonLapRow[]) {
 export function compoundSequence(driver: ComparisonDriver): string[] {
   const sequence: string[] = [];
   let previous = "";
-  for (const lap of [...driver.lap_history].sort((a, b) => a.lap - b.lap)) {
+  for (const lap of telemetryLaps(driver?.lap_history).sort((a, b) => a.lap - b.lap)) {
     const compound = String(lap.current_tyre_compound ?? "").trim();
     if (compound && compound !== previous) sequence.push(compound);
     previous = compound;

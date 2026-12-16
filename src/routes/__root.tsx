@@ -126,24 +126,59 @@ function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [authed, setAuthed] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    import("@/lib/supabase").then(({ supabase }) => {
-      supabase.auth.getSession().then(({ data }) => {
+    let unsubscribe: (() => void) | undefined;
+    import("@/lib/supabase")
+      .then(({ supabase }) => {
         if (!active) return;
-        setAuthed(!!data.session);
+        const { data } = supabase.auth.onAuthStateChange((event, session) => {
+          if (!active) return;
+          setAuthError(null);
+          setAuthed(!!session);
+          setReady(true);
+          if (event !== "INITIAL_SESSION" && event !== "TOKEN_REFRESHED") {
+            router.invalidate();
+          }
+        });
+        unsubscribe = () => data.subscription.unsubscribe();
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setAuthError(error instanceof Error ? error.message : String(error));
         setReady(true);
       });
-      const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
-        setAuthed(!!s);
-        router.invalidate();
-      });
-      return () => sub.subscription.unsubscribe();
-    });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [router]);
 
-  if (!ready) return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Loading…</div>;
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading…
+      </div>
+    );
+  }
+  if (authError) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-sm text-destructive"
+      >
+        <p>Could not check your account: {authError}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-md border border-input px-3 py-2 text-foreground hover:bg-accent"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
   const path = typeof window !== "undefined" ? window.location.pathname : "";
   if (!authed && path !== "/auth") {
     if (typeof window !== "undefined") window.location.replace("/auth");

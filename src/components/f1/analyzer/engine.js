@@ -7044,11 +7044,19 @@ function renderCompareTab() {
   const wrap = document.getElementById("compareContent");
   if (!empty || !wrap) return;
   const rs = currentData?.race_story;
-  const dlt = rs?.driver_lap_times || [];
+  const dlt = Array.isArray(rs?.driver_lap_times)
+    ? rs.driver_lap_times.filter((d) => d && typeof d === "object")
+    : [];
   const playerName = (rs?.player_name || currentData?.driver_name || "").toUpperCase();
   const playerEntry = dlt.find((d) => d.name === playerName);
-  const others = dlt.filter((d) => d.name !== playerName && d.laps.some((l) => l.ms > 0));
-  if (!playerEntry || !others.length) {
+  const playerLaps = Array.isArray(playerEntry?.laps) ? playerEntry.laps : [];
+  const others = dlt.filter(
+    (d) =>
+      d.name !== playerName &&
+      Array.isArray(d.laps) &&
+      d.laps.some((lap) => lap?.ms > 0),
+  );
+  if (!playerEntry || !playerLaps.length || !others.length) {
     empty.style.display = "block";
     wrap.style.display = "none";
     return;
@@ -7074,19 +7082,23 @@ function renderCompareTab() {
 
 function renderCompareCharts(playerEntry, opponentName) {
   const rs = currentData?.race_story;
-  const dlt = rs?.driver_lap_times || [];
+  const dlt = Array.isArray(rs?.driver_lap_times)
+    ? rs.driver_lap_times.filter((d) => d && typeof d === "object")
+    : [];
   const opp = dlt.find((d) => d.name === opponentName);
   if (!opp) return;
 
-  const maxLaps = Math.max(playerEntry.laps.length, opp.laps.length);
+  const playerLaps = Array.isArray(playerEntry?.laps) ? playerEntry.laps : [];
+  const opponentLaps = Array.isArray(opp.laps) ? opp.laps : [];
+  const maxLaps = Math.max(playerLaps.length, opponentLaps.length);
   const labels = [];
   const youMs = [];
   const oppMs = [];
   const deltas = [];
   for (let i = 0; i < maxLaps; i++) {
     labels.push(i + 1);
-    const yl = playerEntry.laps[i];
-    const ol = opp.laps[i];
+    const yl = playerLaps[i];
+    const ol = opponentLaps[i];
     const y = yl && yl.ms > 0 ? yl.ms : null;
     const o = ol && ol.ms > 0 ? ol.ms : null;
     youMs.push(y);
