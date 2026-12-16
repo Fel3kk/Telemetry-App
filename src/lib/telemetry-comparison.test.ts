@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compareLaps,
+  comparisonChartDomain,
   comparisonDrivers,
   comparisonSummary,
   compoundSequence,
@@ -88,6 +89,33 @@ describe("retained player and AI telemetry comparisons", () => {
       [true, null, null],
     ]);
     expect(rows[3]?.delta).toBe(-1);
+  });
+  it("uses clean laps for graph bounds while retaining flagged laps in comparison data", () => {
+    const player: ComparisonDriver = {
+      name: "Player",
+      lap_history: [
+        { lap: 1, lap_time: "1:30.000" },
+        { lap: 2, lap_time: "3:20.000", sc_status: 1 },
+        { lap: 3, lap_time: "4:00.000", sc_status: 3 },
+      ],
+    };
+    const opponent: ComparisonDriver = {
+      name: "Opponent",
+      lap_history: [
+        { lap: 1, lap_time: "1:31.000" },
+        { lap: 2, lap_time: "2:30.000" },
+        { lap: 3, lap_time: "2:40.000" },
+      ],
+    };
+    const rows = compareLaps(player, opponent, "lap_time", false);
+
+    expect(rows.map((row) => [row.player, row.rival, row.delta])).toEqual([
+      [90, 91, -1],
+      [200, 150, 50],
+      [240, 160, 80],
+    ]);
+    expect(comparisonChartDomain(rows, "lap_time")).toEqual([89.75, 91.25]);
+    expect(comparisonChartDomain(rows, "delta")).toEqual([-1.1, 0.1]);
   });
   it("excludes invalid, in, out, and immediately post-pit laps in clean-lap mode", () => {
     const flagged: ComparisonDriver = {

@@ -338,6 +338,28 @@ export function compareLaps(
   });
 }
 
+export function comparisonChartDomain(
+  rows: ComparisonLapRow[],
+  metric: "lap_time" | "delta",
+): [number, number] | null {
+  const valuesFor = (row: ComparisonLapRow) =>
+    (metric === "delta" ? [row.delta] : [row.player, row.rival]).filter(
+      (value): value is number => value != null && Number.isFinite(value),
+    );
+  const cleanValues = rows.filter((row) => !row.dirty).flatMap(valuesFor);
+  const values = cleanValues.length ? cleanValues : rows.flatMap(valuesFor);
+  if (!values.length) return null;
+
+  let minimum = Math.min(...values);
+  let maximum = Math.max(...values);
+  if (metric === "delta") {
+    minimum = Math.min(0, minimum);
+    maximum = Math.max(0, maximum);
+  }
+  const padding = Math.max((maximum - minimum) * 0.1, metric === "delta" ? 0.01 : 0.25);
+  return [minimum - padding, maximum + padding];
+}
+
 export function comparisonSummary(rows: ComparisonLapRow[]) {
   const paired = rows.filter((row) => row.delta != null);
   const playerBest = rows

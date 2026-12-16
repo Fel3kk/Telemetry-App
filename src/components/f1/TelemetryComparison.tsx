@@ -19,6 +19,7 @@ import { getActiveCareer } from "@/lib/career";
 import { comparisonDetailQuery, comparisonSessionsQuery } from "@/lib/telemetry-comparison-queries";
 import {
   compareLaps,
+  comparisonChartDomain,
   comparisonDrivers,
   comparisonSummary,
   compoundSequence,
@@ -85,7 +86,7 @@ function ComparisonPanel({
     enabled: Boolean(sessionId),
   });
   const [rivalName, setRivalName] = useState("");
-  const [cleanOnly, setCleanOnly] = useState(true);
+  const [cleanOnly, setCleanOnly] = useState(false);
   const [activeLap, setActiveLap] = useState<number | null>(null);
   const drivers = useMemo(() => (detail.data ? comparisonDrivers(detail.data) : []), [detail.data]);
   const player = drivers.find((driver) =>
@@ -98,6 +99,8 @@ function ComparisonPanel({
     [player, rival, cleanOnly],
   );
   const summary = useMemo(() => comparisonSummary(rows), [rows]);
+  const lapTimeDomain = useMemo(() => comparisonChartDomain(rows, "lap_time"), [rows]);
+  const deltaDomain = useMemo(() => comparisonChartDomain(rows, "delta"), [rows]);
 
   useEffect(() => setActiveLap(null), [sessionId, rival?.name, cleanOnly]);
 
@@ -160,7 +163,7 @@ function ComparisonPanel({
           onChange={(event) => setCleanOnly(event.target.checked)}
           className="mt-0.5 size-4 accent-primary"
         />
-        <span>Clean laps only (excludes SC, VSC, red-flag, pit, in-lap, and out-lap data)</span>
+        <span>Exclude SC, VSC, red-flag, pit, in-lap, and out-lap data from comparison</span>
       </label>
       {detail.isPending ? (
         <p role="status">Loading session telemetry…</p>
@@ -186,7 +189,7 @@ function ComparisonPanel({
           {rows.some((row) => row.player != null || row.rival != null) ? (
             <div className="h-80 w-full min-w-0 rounded-lg border border-border bg-card/30 p-2">
               <p className="px-2 pt-1 text-xs font-semibold text-muted-foreground">
-                Lap times and pace delta · Δ = you − rival
+                Lap times and pace delta · Δ = you − rival · chart scale uses clean laps
               </p>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
@@ -214,7 +217,8 @@ function ComparisonPanel({
                   <YAxis
                     yAxisId="time"
                     width={76}
-                    domain={["auto", "auto"]}
+                    domain={lapTimeDomain ?? ["auto", "auto"]}
+                    allowDataOverflow
                     stroke="var(--muted-foreground)"
                     tick={{ fontSize: 10 }}
                     tickLine={false}
@@ -224,6 +228,8 @@ function ComparisonPanel({
                     yAxisId="delta"
                     orientation="right"
                     width={64}
+                    domain={deltaDomain ?? ["auto", "auto"]}
+                    allowDataOverflow
                     stroke="var(--muted-foreground)"
                     tick={{ fontSize: 10 }}
                     tickLine={false}
