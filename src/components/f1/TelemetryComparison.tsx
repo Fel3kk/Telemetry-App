@@ -248,6 +248,7 @@ function ComparisonPanel({
                   {activeLap != null && (
                     <ReferenceLine
                       x={activeLap}
+                      yAxisId="time"
                       stroke="var(--foreground)"
                       strokeDasharray="4 4"
                       strokeOpacity={0.75}
