@@ -193,7 +193,8 @@ function ComparisonPanel({
                   data={rows}
                   margin={{ top: 12, right: 12, left: 0, bottom: 8 }}
                   onMouseMove={(state) => {
-                    if (state?.activeLabel != null) setActiveLap(Number(state.activeLabel));
+                    const lap = Number(state?.activeLabel);
+                    if (Number.isInteger(lap) && lap > 0) setActiveLap(lap);
                   }}
                   onMouseLeave={() => setActiveLap(null)}
                 >
