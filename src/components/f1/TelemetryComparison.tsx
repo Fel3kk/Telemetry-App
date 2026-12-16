@@ -85,7 +85,7 @@ function ComparisonPanel({
     enabled: Boolean(sessionId),
   });
   const [rivalName, setRivalName] = useState("");
-  const [cleanOnly, setCleanOnly] = useState(false);
+  const [cleanOnly, setCleanOnly] = useState(true);
   const [activeLap, setActiveLap] = useState<number | null>(null);
   const drivers = useMemo(() => (detail.data ? comparisonDrivers(detail.data) : []), [detail.data]);
   const player = drivers.find((driver) =>
@@ -153,14 +153,14 @@ function ComparisonPanel({
           </select>
         </label>
       </div>
-      <label className="flex items-start gap-2 text-sm">
+      <label className="flex items-start gap-2 text-xs">
         <input
           type="checkbox"
           checked={cleanOnly}
           onChange={(event) => setCleanOnly(event.target.checked)}
           className="mt-0.5 size-4 accent-primary"
         />
-        <span>Exclude SC, VSC, red-flag, pit, in-lap, and out-lap data</span>
+        <span>Clean laps only (excludes SC, VSC, red-flag, pit, in-lap, and out-lap data)</span>
       </label>
       {detail.isPending ? (
         <p role="status">Loading session telemetry…</p>
@@ -202,6 +202,7 @@ function ComparisonPanel({
                   <XAxis
                     dataKey="lap"
                     stroke="var(--muted-foreground)"
+                    tick={{ fontSize: 10 }}
                     tickLine={false}
                     label={{
                       value: "Lap",
@@ -215,6 +216,7 @@ function ComparisonPanel({
                     width={76}
                     domain={["auto", "auto"]}
                     stroke="var(--muted-foreground)"
+                    tick={{ fontSize: 10 }}
                     tickLine={false}
                     tickFormatter={(value) => formatComparisonValue(Number(value), "lap_time")}
                   />
@@ -223,6 +225,7 @@ function ComparisonPanel({
                     orientation="right"
                     width={64}
                     stroke="var(--muted-foreground)"
+                    tick={{ fontSize: 10 }}
                     tickLine={false}
                     tickFormatter={(value) =>
                       `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)}s`

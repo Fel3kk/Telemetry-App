@@ -61,6 +61,34 @@ describe("retained player and AI telemetry comparisons", () => {
       )[0]?.excluded,
     ).toBe(true);
   });
+  it("omits safety car, VSC, and red-flag laps while retaining clean comparisons", () => {
+    const player: ComparisonDriver = {
+      name: "Player",
+      lap_history: [
+        { lap: 1, lap_time: "1:30.000", sc_status: 1 },
+        { lap: 2, lap_time: "3:20.000", sc_status: 2 },
+        { lap: 3, lap_time: "4:00.000", sc_status: 3 },
+        { lap: 4, lap_time: "1:30.000", sc_status: 0 },
+      ],
+    };
+    const opponent: ComparisonDriver = {
+      name: "Opponent",
+      lap_history: [
+        { lap: 1, lap_time: "1:31.000" },
+        { lap: 2, lap_time: "3:21.000" },
+        { lap: 3, lap_time: "4:01.000" },
+        { lap: 4, lap_time: "1:31.000" },
+      ],
+    };
+
+    const rows = compareLaps(player, opponent, "lap_time", true);
+    expect(rows.slice(0, 3).map((row) => [row.excluded, row.player, row.rival])).toEqual([
+      [true, null, null],
+      [true, null, null],
+      [true, null, null],
+    ]);
+    expect(rows[3]?.delta).toBe(-1);
+  });
   it("excludes invalid, in, out, and immediately post-pit laps in clean-lap mode", () => {
     const flagged: ComparisonDriver = {
       name: "Flagged",
