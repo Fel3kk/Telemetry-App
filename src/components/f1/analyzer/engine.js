@@ -829,6 +829,16 @@ window.addEventListener("DOMContentLoaded", () => {
   const dlQualiBtn = document.getElementById("downloadQualiTemplateBtn");
   if (dlQualiBtn)
     dlQualiBtn.addEventListener("click", handleDownloadQualiTemplate);
+  const templateRow = dlBtn?.parentElement;
+  if (templateRow && !document.getElementById("downloadStandingsTemplateBtn")) {
+    const dlStandingsBtn = document.createElement("button");
+    dlStandingsBtn.id = "downloadStandingsTemplateBtn";
+    dlStandingsBtn.className = "download-btn small";
+    dlStandingsBtn.title = "Download a standings-only manual race file";
+    dlStandingsBtn.textContent = "Standings only";
+    dlStandingsBtn.addEventListener("click", handleDownloadStandingsTemplate);
+    templateRow.appendChild(dlStandingsBtn);
+  }
 
   const _st = document.getElementById("searchTrack");
   if (_st) _st.addEventListener("input", () => renderSavedSessions(allSessions));
@@ -880,6 +890,70 @@ async function handleDownloadTemplate() {
   const a = document.createElement("a");
   a.href = url;
   a.download = `telemetry_template.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function handleDownloadStandingsTemplate() {
+  try {
+    const resp = await fetch("/app/Race_Melbourne.json");
+    if (resp.ok) {
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Race_Melbourne.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+  } catch {}
+
+  const manualRace = {
+    _about: "STANDINGS-ONLY race summary. This file intentionally contains no lap history or telemetry.",
+    track_name: "Australia",
+    created_at: "2026-03-08T05:00:00.000Z",
+    driver_name: "Piotr Feledziak",
+    category: "Race",
+    session_type: "Race",
+    season: 3,
+    finishing_position: 1,
+    stints: [],
+    lap_history: [],
+    classification: [
+      { position: 1, name: "FELEDZIAK", team: "Ferrari", status: "FINISHED", points: 25, is_dnf: false },
+      { position: 2, name: "LECLERC", team: "Ferrari", status: "FINISHED", points: 18, is_dnf: false },
+      { position: 3, name: "NORRIS", team: "McLaren", status: "FINISHED", points: 15, is_dnf: false },
+      { position: 4, name: "PIASTRI", team: "McLaren", status: "FINISHED", points: 12, is_dnf: false },
+      { position: 5, name: "HAMILTON", team: "Williams", status: "FINISHED", points: 10, is_dnf: false },
+      { position: 6, name: "SAINZ", team: "Williams", status: "FINISHED", points: 8, is_dnf: false },
+      { position: 7, name: "ANTONELLI", team: "Mercedes", status: "FINISHED", points: 6, is_dnf: false },
+      { position: 8, name: "HULKENBERG", team: "Audi", status: "FINISHED", points: 4, is_dnf: false },
+      { position: 9, name: "RUSSELL", team: "Mercedes", status: "FINISHED", points: 2, is_dnf: false },
+      { position: 10, name: "ALONSO", team: "Aston Martin", status: "FINISHED", points: 1, is_dnf: false },
+      { position: 11, name: "OCON", team: "Haas", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 12, name: "LAWSON", team: "Haas", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 13, name: "HADJAR", team: "Red Bull", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 14, name: "BORTOLETO", team: "Audi", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 15, name: "COLAPINTO", team: "Alpine", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 16, name: "MARTI", team: "Racing Bulls", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 17, name: "BEARMAN", team: "Racing Bulls", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 18, name: "PEREZ", team: "Cadillac", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 19, name: "ALBON", team: "Red Bull", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 20, name: "GASLY", team: "Alpine", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 21, name: "BOTTAS", team: "Cadillac", status: "FINISHED", points: 0, is_dnf: false },
+      { position: 22, name: "STROLL", team: "Aston Martin", status: "RETIRED", points: 0, is_dnf: true }
+    ]
+  };
+  const blob = new Blob([JSON.stringify(manualRace, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Race_Melbourne.json";
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1633,6 +1707,26 @@ function normalizeSessionSummary(o) {
   };
 }
 
+function normalizeFuelKg(value) {
+  if (
+    value == null ||
+    (typeof value !== "number" && typeof value !== "string") ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return null;
+  }
+  const fuel = Number(value);
+  return Number.isFinite(fuel) && fuel >= 0 ? Number(fuel.toFixed(3)) : null;
+}
+
+function fuelConsumedBetween(previousFuel, currentFuel) {
+  const previous = normalizeFuelKg(previousFuel);
+  const current = normalizeFuelKg(currentFuel);
+  if (previous == null || current == null || previous <= current) return null;
+  const consumed = Number((previous - current).toFixed(3));
+  return consumed > 0 ? consumed : null;
+}
+
 function buildDriverLapHistory(driver, stints, redFlagPeriods) {
   const sessionHistory = driver["session-history"] || {};
   const lapTimes = sessionHistory["lap-history-data"] || [];
@@ -1644,7 +1738,7 @@ function buildDriverLapHistory(driver, stints, redFlagPeriods) {
 
   const lapZero = perLapInfo.find((lap) => lap["lap-number"] === 0);
   const startingFuel = lapZero
-    ? Number((lapZero["car-status-data"]?.["fuel-in-tank"] || 0).toFixed(2))
+    ? normalizeFuelKg(lapZero["car-status-data"]?.["fuel-in-tank"])
     : null;
   const perLapByNum = new Map();
   perLapInfo.forEach((lap) => {
@@ -1741,7 +1835,7 @@ function buildDriverLapHistory(driver, stints, redFlagPeriods) {
         s2: timeData["sector-2-time-str"] || "0.000",
         s3: timeData["sector-3-time-str"] || "0.000",
         current_tyre_compound: status["visual-tyre-compound"],
-        fuel_kg: Number((status["fuel-in-tank"] || 0).toFixed(2)),
+        fuel_kg: normalizeFuelKg(status["fuel-in-tank"]),
         tyre_wear: {
           FL: Number((tyreWear[0] || 0).toFixed(2)),
           FR: Number((tyreWear[1] || 0).toFixed(2)),
@@ -2701,7 +2795,7 @@ function renderPracticeStints() {
         <td class="text-center">${compoundBadge}</td>
         <td class="text-center">${stint.lapCount}</td>
         <td class="text-center">${stint.avgLapSeconds ? secondsToTimeString(stint.avgLapSeconds) : "N/A"}</td>
-        <td class="text-center">${stint.avgFuel.toFixed(3)}</td>
+        <td class="text-center">${stint.avgFuel == null ? "—" : stint.avgFuel.toFixed(3)}</td>
         <td class="text-center">${stint.status}</td>
         <td class="text-center group-start ${wearCls(stint.avgWear.FL)}">${stint.avgWear.FL.toFixed(2)}</td>
         <td class="text-center ${wearCls(stint.avgWear.FR)}">${stint.avgWear.FR.toFixed(2)}</td>
@@ -2758,17 +2852,10 @@ function renderPracticeTable() {
   tbody.innerHTML = "";
   practiceFuelMap.clear();
 
-  const startFuel =
-    currentData.starting_fuel ||
-    (currentData.lap_history.length > 0
-      ? currentData.lap_history[0].fuel_kg
-      : 0);
-
   let lastCompound = null;
   currentData.lap_history.forEach((lap, index) => {
-    const prevFuel =
-      index === 0 ? startFuel : currentData.lap_history[index - 1].fuel_kg;
-    const fuelConsumed = Math.max(0, prevFuel - lap.fuel_kg);
+    const previousLap = index > 0 ? currentData.lap_history[index - 1] : null;
+    const fuelConsumed = fuelConsumedBetween(previousLap?.fuel_kg, lap.fuel_kg);
 
     // Cache fuel usage for this lap
     practiceFuelMap.set(lap.lap, fuelConsumed);
@@ -2819,8 +2906,8 @@ function renderPracticeTable() {
             <td class="text-center" style="padding: 8px 4px;">${lap.s2}</td>
             <td class="text-center group-end" style="padding: 8px 4px;">${lap.s3}</td>
             <td class="text-center" style="padding: 8px 4px;">${prCompoundBadge}</td>
-            <td class="text-center" style="padding: 8px 4px;">${lap.fuel_kg.toFixed(2)}</td>
-            <td class="text-center" style="padding: 8px 4px;">${fuelConsumed.toFixed(2)}</td>
+            <td class="text-center" style="padding: 8px 4px;">${lap.fuel_kg == null ? "—" : lap.fuel_kg.toFixed(2)}</td>
+            <td class="text-center" style="padding: 8px 4px;">${fuelConsumed == null ? "—" : fuelConsumed.toFixed(3)}</td>
             <td class="text-center group-start ${getWearClass(lap.tyre_wear.FL)}" style="padding: 8px 4px;">${lap.tyre_wear.FL.toFixed(2)}</td>
             <td class="text-center ${getWearClass(lap.tyre_wear.FR)}" style="padding: 8px 4px;">${lap.tyre_wear.FR.toFixed(2)}</td>
             <td class="text-center ${getWearClass(lap.tyre_wear.RL)}" style="padding: 8px 4px;">${lap.tyre_wear.RL.toFixed(2)}</td>
@@ -2884,7 +2971,7 @@ function renderFuelCalculatorUI(container) {
       <div id="totalFuelNeeded" class="fuel-calc-result">0.00 kg</div>
     </div>
     <div style="font-size: 0.75rem; color: #888; max-width: 220px; line-height: 1.4;">
-      Select laps in the table below to calculate average consumption for your race setup.
+      Fuel use is the difference between consecutive lap readings. The first lap and laps with missing or increased fuel are not counted.
     </div>
   `;
   const input = container.querySelector("#targetLapsInput");
@@ -2912,16 +2999,24 @@ function updateFuelCalculator() {
     return;
   }
 
-  let sum = 0;
-  selectedPracticeLaps.forEach((lap) => {
-    sum += practiceFuelMap.get(lap) || 0;
-  });
+  const readings = Array.from(selectedPracticeLaps)
+    .map((lap) => practiceFuelMap.get(lap))
+    .filter((fuel) => typeof fuel === "number" && Number.isFinite(fuel));
+  if (readings.length === 0) {
+    avgEl.textContent = "— kg/lp";
+    totalEl.textContent = "— kg";
+    return;
+  }
 
-  const avg = sum / selectedPracticeLaps.size;
+  const avg = readings.reduce((sum, fuel) => sum + fuel, 0) / readings.length;
   const target = parseFloat(targetInput.value) || 0;
   const needed = avg * target;
 
-  avgEl.textContent = `${avg.toFixed(3)} kg/lp`;
+  const measured =
+    readings.length < selectedPracticeLaps.size
+      ? ` (${readings.length}/${selectedPracticeLaps.size} measured)`
+      : "";
+  avgEl.textContent = `${avg.toFixed(3)} kg/lp${measured}`;
   totalEl.textContent = `${needed.toFixed(2)} kg`;
 }
 
@@ -3145,11 +3240,15 @@ function updateQualiSectorButton() {
 function renderSessionInfo() {
   const info = currentData;
   const laps = info.lap_history;
-  const startFuel =
-    info.starting_fuel || (laps.length > 0 ? laps[0].fuel_kg : 0);
-  const lastFuel = laps.length > 0 ? laps[laps.length - 1].fuel_kg : startFuel;
-  const totalFuelConsumed = Math.max(0, startFuel - lastFuel);
-  const avgFuelPerLap = laps.length > 0 ? totalFuelConsumed / laps.length : 0;
+  const fuelReadings = laps
+    .map((lap, index) =>
+      fuelConsumedBetween(index > 0 ? laps[index - 1].fuel_kg : null, lap.fuel_kg),
+    )
+    .filter((fuel) => fuel != null);
+  const avgFuelPerLap =
+    fuelReadings.length > 0
+      ? fuelReadings.reduce((sum, fuel) => sum + fuel, 0) / fuelReadings.length
+      : null;
 
   // Consistency uses robust, stint-separated lap-time variation so a single
   // unusually slow lap cannot dominate the session score.
@@ -3320,7 +3419,7 @@ function renderSessionInfo() {
         </div>
         <div class="info-item">
             <div class="info-label">Avg Fuel / Lap</div>
-            <div class="info-value">${avgFuelPerLap.toFixed(3)} kg</div>
+            <div class="info-value">${avgFuelPerLap == null ? "—" : `${avgFuelPerLap.toFixed(3)} kg`}</div>
         </div>
         <div class="info-item" title="${consistencyTitle.replace(/"/g, "&quot;")}">
             <div class="info-label" style="display:flex;align-items:center;gap:6px;">Consistency Rating<span class="hint-icon" data-tooltip="Stint-separated robust pace variation. Excludes lap 1, pit/in-out laps, and SC/VSC/Red laps. Extreme deviations are symmetrically capped at 3×MAD or 0.5% of median lap time. Stint CVs are weighted by clean laps; score = clamp(100 − weighted CV × 1200, 0, 100).">?</span></div>
@@ -3515,16 +3614,20 @@ function calculateStints() {
         const wasRedFlagPit = transitionLap && transitionLap.sc_status === 3;
 
         // Calculate fuel: difference between the start of the first lap and end of the last
-        const firstLapIndex = laps.findIndex((l) => l.lap === startLap);
-        let prevFuel = 0;
-        if (firstLapIndex === 0) {
-          prevFuel = currentData.starting_fuel || laps[0].fuel_kg;
-        } else if (firstLapIndex > 0) {
-          prevFuel = laps[firstLapIndex - 1].fuel_kg;
-        } else {
-          prevFuel = stintLaps[0].fuel_kg;
-        }
-        const fuelConsumed = Math.max(0, prevFuel - lastLap.fuel_kg);
+        const fuelReadings = countableLaps
+          .map((lap) => {
+            const lapIndex = laps.indexOf(lap);
+            return fuelConsumedBetween(
+              lapIndex > 0 ? laps[lapIndex - 1].fuel_kg : null,
+              lap.fuel_kg,
+            );
+          })
+          .filter((fuel) => fuel != null);
+        const avgFuel =
+          fuelReadings.length > 0
+            ? fuelReadings.reduce((sum, fuel) => sum + fuel, 0) /
+              fuelReadings.length
+            : null;
 
         let status = "Normal";
         if (wasRedFlagPit) status = "Red Flag Pit";
@@ -3548,7 +3651,7 @@ function calculateStints() {
             stint["tyre-set-data"]?.["visual-tyre-compound"] || "Unknown",
           lapCount: lapCount,
           avgLapSeconds: avgLapSeconds,
-          avgFuel: fuelConsumed / lapCount,
+          avgFuel,
           status: status,
           avgWear: {
             FL: lastLap.tyre_wear.FL / lapCount,
@@ -3562,12 +3665,10 @@ function calculateStints() {
   }
 
   const stints = [];
-  const startFuelOverall = currentData.starting_fuel || laps[0].fuel_kg;
 
   let currentStint = {
     compound: laps[0].current_tyre_compound,
     laps: [],
-    startFuel: startFuelOverall,
     stintStatus: "Normal",
   };
 
@@ -3602,13 +3703,11 @@ function calculateStints() {
     }
 
     if (isNewStint) {
-      currentStint.endFuel = prevLap.fuel_kg;
       stints.push(currentStint);
 
       currentStint = {
         compound: lap.current_tyre_compound,
         laps: [],
-        startFuel: prevLap.fuel_kg,
         stintStatus:
           sc === 3
             ? "Red Flag"
@@ -3622,7 +3721,6 @@ function calculateStints() {
     currentStint.laps.push(lap);
   });
 
-  currentStint.endFuel = laps[laps.length - 1].fuel_kg;
   stints.push(currentStint);
 
   return stints
@@ -3635,7 +3733,20 @@ function calculateStints() {
       const lapCount = countableLaps.length;
       if (lapCount === 0) return null;
 
-      const fuelConsumed = Math.max(0, s.startFuel - s.endFuel);
+      const fuelReadings = countableLaps
+        .map((lap) => {
+          const lapIndex = s.laps.indexOf(lap);
+          return fuelConsumedBetween(
+            lapIndex > 0 ? s.laps[lapIndex - 1].fuel_kg : null,
+            lap.fuel_kg,
+          );
+        })
+        .filter((fuel) => fuel != null);
+      const avgFuel =
+        fuelReadings.length > 0
+          ? fuelReadings.reduce((sum, fuel) => sum + fuel, 0) /
+            fuelReadings.length
+          : null;
       const lastLap = s.laps[s.laps.length - 1];
 
       // compute avg lap time for this generated stint
@@ -3652,7 +3763,7 @@ function calculateStints() {
         compound: s.compound,
         lapCount: lapCount,
         avgLapSeconds: avgLapSeconds,
-        avgFuel: fuelConsumed / lapCount,
+        avgFuel,
         status: s.wasRedFlagPit ? "Red Flag Pit" : s.stintStatus,
         avgWear: {
           FL: lastLap.tyre_wear.FL / lapCount,
@@ -3693,7 +3804,7 @@ function renderStints() {
         <td class="text-center">${compoundBadge}</td>
         <td class="text-center">${stint.lapCount}</td>
         <td class="text-center">${stint.avgLapSeconds ? secondsToTimeString(stint.avgLapSeconds) : "N/A"}</td>
-        <td class="text-center">${stint.avgFuel.toFixed(3)}</td>
+        <td class="text-center">${stint.avgFuel == null ? "—" : stint.avgFuel.toFixed(3)}</td>
         <td class="text-center">${stint.status}</td>
         <td class="text-center group-start ${wearCls(stint.avgWear.FL)}">${stint.avgWear.FL.toFixed(2)}</td>
         <td class="text-center ${wearCls(stint.avgWear.FR)}">${stint.avgWear.FR.toFixed(2)}</td>
@@ -4028,15 +4139,9 @@ function renderCharts() {
   );
 
   // Fuel Consumption Chart - Calculate fuel consumed per lap
-  const fuelConsumption = [];
-  const startFuel =
-    currentData.starting_fuel || (laps.length > 0 ? laps[0].fuel_kg : 0);
-
-  for (let i = 0; i < laps.length; i++) {
-    const prevFuel = i === 0 ? startFuel : laps[i - 1].fuel_kg;
-    const consumed = Math.max(0, prevFuel - laps[i].fuel_kg);
-    fuelConsumption.push(parseFloat(consumed.toFixed(2)));
-  }
+  const fuelConsumption = laps.map((lap, index) =>
+    fuelConsumedBetween(index > 0 ? laps[index - 1].fuel_kg : null, lap.fuel_kg),
+  );
   createChart(
     "fuelConsumptionChart",
     "line",
@@ -4869,8 +4974,6 @@ function renderTable() {
   const rows = [];
   histories.forEach((driver, driverOrder) => {
     const history = driver.lap_history || [];
-    const firstFuel = Number(history[0]?.fuel_kg) || 0;
-    const startFuel = Number(driver.starting_fuel) || firstFuel;
     const validTimes = history
       .filter((lap) => Number(lap.sc_status) !== 3)
       .map((lap) => timeStringToSeconds(lap.lap_time))
@@ -4884,9 +4987,9 @@ function renderTable() {
     let lastCompound = null;
 
     history.forEach((lap, index) => {
-      const fuel = Number(lap.fuel_kg) || 0;
+      const fuel = normalizeFuelKg(lap.fuel_kg);
       const previousFuel =
-        index === 0 ? startFuel : Number(history[index - 1].fuel_kg) || 0;
+        index > 0 ? normalizeFuelKg(history[index - 1].fuel_kg) : null;
       const currentCompound = String(lap.current_tyre_compound || "").toUpperCase();
       const stintBoundary =
         index > 0 &&
@@ -4908,7 +5011,7 @@ function renderTable() {
         driver,
         driverOrder,
         index,
-        fuelConsumed: Math.max(0, previousFuel - fuel),
+        fuelConsumed: fuelConsumedBetween(previousFuel, fuel),
         isFastest: lap.lap === fastestLap,
         stintBoundary,
         delta,
@@ -4970,8 +5073,8 @@ function renderTable() {
             <td class="text-center" style="padding: 8px 4px;">${lap.s2}</td>
             <td class="text-center group-end" style="padding: 8px 4px;">${lap.s3}</td>
             <td class="text-center" style="padding: 8px 4px;">${rtCompoundBadge}</td>
-            <td class="text-center" style="padding: 8px 4px;">${Number(lap.fuel_kg || 0).toFixed(2)}</td>
-            <td class="text-center" style="padding: 8px 4px;">${fuelConsumed.toFixed(2)}</td>
+            <td class="text-center" style="padding: 8px 4px;">${lap.fuel_kg == null ? "—" : lap.fuel_kg.toFixed(2)}</td>
+            <td class="text-center" style="padding: 8px 4px;">${fuelConsumed == null ? "—" : fuelConsumed.toFixed(3)}</td>
             <td class="text-center group-start ${getWearClass(Number(lap.tyre_wear?.FL || 0))}" style="padding: 8px 4px;">${Number(lap.tyre_wear?.FL || 0).toFixed(2)}</td>
             <td class="text-center ${getWearClass(Number(lap.tyre_wear?.FR || 0))}" style="padding: 8px 4px;">${Number(lap.tyre_wear?.FR || 0).toFixed(2)}</td>
             <td class="text-center ${getWearClass(Number(lap.tyre_wear?.RL || 0))}" style="padding: 8px 4px;">${Number(lap.tyre_wear?.RL || 0).toFixed(2)}</td>

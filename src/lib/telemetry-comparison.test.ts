@@ -9,6 +9,7 @@ import {
   formatComparisonDelta,
   formatComparisonValue,
   metricValue,
+  neutralizationOverlays,
   type ComparisonDriver,
 } from "./telemetry-comparison";
 
@@ -89,6 +90,37 @@ describe("retained player and AI telemetry comparisons", () => {
       [true, null, null],
     ]);
     expect(rows[3]?.delta).toBe(-1);
+  });
+  it("builds distinct per-lap overlays for recorded SC, VSC, and red-flag statuses", () => {
+    const player: ComparisonDriver = {
+      name: "Player",
+      lap_history: [
+        { lap: 1, lap_time: "1:30.000", sc_status: 1 },
+        { lap: 2, lap_time: "1:30.000", sc_status: 2 },
+        { lap: 3, lap_time: "1:30.000", sc_status: "RED_FLAG" },
+        { lap: 4, lap_time: "1:30.000", sc_status: "Safety Car" },
+        { lap: 5, lap_time: "1:30.000", sc_status: "SC" },
+        { lap: 6, lap_time: "1:30.000", sc_status: "yellow" },
+      ],
+    };
+    const rival: ComparisonDriver = {
+      name: "Rival",
+      lap_history: [
+        { lap: 1, lap_time: "1:31.000", sc_status: 1 },
+        { lap: 2, lap_time: "1:31.000" },
+        { lap: 3, lap_time: "1:31.000", sc_status: 3 },
+        { lap: 4, lap_time: "1:31.000", sc_status: "SAFETY_CAR" },
+        { lap: 5, lap_time: "1:31.000" },
+        { lap: 6, lap_time: "1:31.000" },
+      ],
+    };
+
+    expect(neutralizationOverlays(compareLaps(player, rival, "lap_time", false))).toEqual([
+      { startLap: 1, endLap: 1, status: "SC" },
+      { startLap: 2, endLap: 2, status: "VSC" },
+      { startLap: 3, endLap: 3, status: "Red flag" },
+      { startLap: 4, endLap: 5, status: "SC" },
+    ]);
   });
   it("uses clean laps for graph bounds while retaining flagged laps in comparison data", () => {
     const player: ComparisonDriver = {

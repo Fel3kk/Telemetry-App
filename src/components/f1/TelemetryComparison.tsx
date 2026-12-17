@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  BarChart,
   Bar,
   CartesianGrid,
   Cell,
-  ComposedChart,
   Line,
+  LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -26,14 +28,23 @@ import {
   formatComparisonDelta,
   formatComparisonValue,
   metricValue,
+  neutralizationOverlays,
+  neutralizationType,
   type ComparisonDriver,
   type ComparisonLapRow,
   type Metric,
+  type NeutralizationType,
   type TelemetryLap,
 } from "@/lib/telemetry-comparison";
 import { canonicalTeam, driverMatches } from "@/lib/driver-identity";
 import { COMPOUND_COLOR, compoundText } from "@/lib/strategies";
 import { TEAM_COLORS } from "@/lib/team-colors";
+
+const NEUTRALIZATION_COLORS: Record<NeutralizationType, string> = {
+  SC: "#f59e0b",
+  VSC: "#38bdf8",
+  "Red flag": "#ef4444",
+};
 
 export function TelemetryComparison(props: { season: number; track: string; cat?: string }) {
   const [owner, setOwner] = useState<string | null>(null);
@@ -98,6 +109,7 @@ function ComparisonPanel({
     () => (player && rival ? compareLaps(player, rival, "lap_time", cleanOnly) : []),
     [player, rival, cleanOnly],
   );
+  const neutralizationMarkers = useMemo(() => neutralizationOverlays(rows), [rows]);
   const summary = useMemo(() => comparisonSummary(rows), [rows]);
   const lapTimeDomain = useMemo(() => comparisonChartDomain(rows, "lap_time"), [rows]);
   const deltaDomain = useMemo(() => comparisonChartDomain(rows, "delta"), [rows]);
@@ -156,15 +168,35 @@ function ComparisonPanel({
           </select>
         </label>
       </div>
-      <label className="flex items-start gap-2 text-xs">
-        <input
-          type="checkbox"
-          checked={cleanOnly}
-          onChange={(event) => setCleanOnly(event.target.checked)}
-          className="mt-0.5 size-4 accent-primary"
-        />
-        <span>Exclude SC, VSC, red-flag, pit, in-lap, and out-lap data from comparison</span>
-      </label>
+      <div className="space-y-2 rounded-lg border border-border/70 bg-card/30 p-3">
+        <label className="flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={cleanOnly}
+            onChange={(event) => setCleanOnly(event.target.checked)}
+            className="mt-0.5 size-4 accent-primary"
+          />
+          <span>Exclude SC, VSC, red-flag, pit, in-lap, and out-lap data from comparison</span>
+        </label>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs" aria-label="Track status legend">
+          <span className="font-semibold text-muted-foreground">Track-status overlays</span>
+          {(["SC", "VSC", "Red flag"] as const).map((status) => (
+            <span key={status} className="inline-flex items-center gap-1.5">
+              <i
+                className="h-3 w-1 rounded-full"
+                style={{ backgroundColor: NEUTRALIZATION_COLORS[status] }}
+                aria-hidden="true"
+              />
+              {status === "SC" ? "Safety car" : status === "VSC" ? "Virtual safety car" : status}
+            </span>
+          ))}
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Shaded bands cover laps with a recorded status; consecutive laps with the same status join
+          into one span. The clean-lap option removes affected times from the comparison but keeps
+          the bands visible.
+        </p>
+      </div>
       {detail.isPending ? (
         <p role="status">Loading session telemetry…</p>
       ) : detail.isError ? (
@@ -187,115 +219,225 @@ function ComparisonPanel({
           </div>
           <HeadToHeadSummary summary={summary} />
           {rows.some((row) => row.player != null || row.rival != null) ? (
-            <div className="h-80 w-full min-w-0 rounded-lg border border-border bg-card/30 p-2">
-              <p className="px-2 pt-1 text-xs font-semibold text-muted-foreground">
-                Lap times and pace delta · Δ = you − rival · chart scale uses clean laps
-              </p>
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={rows}
-                  margin={{ top: 12, right: 12, left: 0, bottom: 8 }}
-                  onMouseMove={(state) => {
-                    const lap = Number(state?.activeLabel);
-                    if (Number.isInteger(lap) && lap > 0) setActiveLap(lap);
-                  }}
-                  onMouseLeave={() => setActiveLap(null)}
-                >
-                  <CartesianGrid stroke="var(--border)" />
-                  <XAxis
-                    dataKey="lap"
-                    stroke="var(--muted-foreground)"
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    label={{
-                      value: "Lap",
-                      position: "insideBottom",
-                      offset: -3,
-                      fill: "var(--muted-foreground)",
-                    }}
-                  />
-                  <YAxis
-                    yAxisId="time"
-                    width={76}
-                    domain={lapTimeDomain ?? ["auto", "auto"]}
-                    allowDataOverflow
-                    stroke="var(--muted-foreground)"
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    tickFormatter={(value) => formatComparisonValue(Number(value), "lap_time")}
-                  />
-                  <YAxis
-                    yAxisId="delta"
-                    orientation="right"
-                    width={64}
-                    domain={deltaDomain ?? ["auto", "auto"]}
-                    allowDataOverflow
-                    stroke="var(--muted-foreground)"
-                    tick={{ fontSize: 10 }}
-                    tickLine={false}
-                    tickFormatter={(value) =>
-                      `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)}s`
-                    }
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      background: "var(--popover)",
-                      borderColor: "var(--border)",
-                      color: "var(--foreground)",
-                    }}
-                    labelFormatter={(value) => `Lap ${value}`}
-                    formatter={(value, name) => {
-                      const number = typeof value === "number" ? value : null;
-                      return [
-                        name === "You − rival"
-                          ? formatComparisonDelta(number, "lap_time")
-                          : formatComparisonValue(number, "lap_time"),
-                        name,
-                      ];
-                    }}
-                  />
-                  {activeLap != null && (
-                    <ReferenceLine
-                      x={activeLap}
-                      yAxisId="time"
-                      stroke="var(--foreground)"
-                      strokeDasharray="4 4"
-                      strokeOpacity={0.75}
-                    />
-                  )}
-                  <Line
-                    yAxisId="time"
-                    dataKey="player"
-                    name={player.name}
-                    stroke={teamColor(player)}
-                    strokeWidth={2}
-                    dot={false}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    yAxisId="time"
-                    dataKey="rival"
-                    name={rival.name}
-                    stroke={teamColor(rival)}
-                    strokeWidth={2}
-                    dot={false}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    yAxisId="delta"
-                    dataKey="delta"
-                    name="You − rival"
-                    barSize={12}
-                    isAnimationActive={false}
-                  >
-                    {rows.map((row) => (
-                      <Cell key={row.lap} fill={paceColor(row.delta)} />
-                    ))}
-                  </Bar>
-                </ComposedChart>
-              </ResponsiveContainer>
+            <div className="space-y-3">
+              <section className="min-w-0 rounded-xl border border-border/80 bg-card/40 p-3 sm:p-4">
+                <h3 className="text-base font-bold">Lap times</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Each driver’s recorded time by lap. Scale uses clean laps.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs">
+                  {[player, rival].map((driver) => (
+                    <span key={driver.name} className="inline-flex items-center gap-2">
+                      <i
+                        className="h-0.5 w-4 rounded-full"
+                        style={{ backgroundColor: teamColor(driver) }}
+                        aria-hidden="true"
+                      />
+                      {driver.name}
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 h-56 min-w-0 sm:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={rows}
+                      margin={{ top: 12, right: 8, left: 0, bottom: 8 }}
+                      onMouseMove={(state) => {
+                        const lap = Number(state?.activeLabel);
+                        if (Number.isInteger(lap) && lap > 0) setActiveLap(lap);
+                      }}
+                      onMouseLeave={() => setActiveLap(null)}
+                    >
+                      <CartesianGrid stroke="var(--border)" />
+                      <XAxis
+                        dataKey="lap"
+                        type="number"
+                        scale="linear"
+                        domain={["dataMin - 0.5", "dataMax + 0.5"]}
+                        allowDecimals={false}
+                        interval="preserveStartEnd"
+                        minTickGap={16}
+                        stroke="var(--muted-foreground)"
+                        tick={{ fontSize: 11 }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        width={70}
+                        domain={lapTimeDomain ?? ["auto", "auto"]}
+                        allowDataOverflow
+                        stroke="var(--muted-foreground)"
+                        tick={{ fontSize: 10 }}
+                        tickLine={false}
+                        tickFormatter={(value) => formatComparisonValue(Number(value), "lap_time")}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "var(--popover)",
+                          borderColor: "var(--border)",
+                          color: "var(--foreground)",
+                        }}
+                        labelFormatter={(value) => comparisonLapLabel(value, rows)}
+                        formatter={(value, name) => [
+                          formatComparisonValue(
+                            typeof value === "number" ? value : null,
+                            "lap_time",
+                          ),
+                          name,
+                        ]}
+                      />
+                      {neutralizationMarkers.map(({ startLap, endLap, status }) => (
+                        <ReferenceArea
+                          key={`${startLap}-${endLap}-${status}`}
+                          x1={startLap - 0.5}
+                          x2={endLap + 0.5}
+                          fill={NEUTRALIZATION_COLORS[status]}
+                          fillOpacity={0.12}
+                          stroke={NEUTRALIZATION_COLORS[status]}
+                          strokeOpacity={0.5}
+                        />
+                      ))}
+                      {activeLap != null && (
+                        <ReferenceLine
+                          x={activeLap}
+                          stroke="var(--foreground)"
+                          strokeDasharray="4 4"
+                          strokeOpacity={0.75}
+                        />
+                      )}
+                      <Line
+                        dataKey="player"
+                        name={player.name}
+                        stroke={teamColor(player)}
+                        strokeWidth={2.5}
+                        dot={false}
+                        activeDot={{ r: 5 }}
+                        connectNulls={false}
+                        isAnimationActive={false}
+                      />
+                      <Line
+                        dataKey="rival"
+                        name={rival.name}
+                        stroke={teamColor(rival)}
+                        strokeWidth={2.5}
+                        dot={false}
+                        activeDot={{ r: 5 }}
+                        connectNulls={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="mt-1 text-center text-xs text-muted-foreground">Lap</p>
+              </section>
+
+              <section className="min-w-0 rounded-xl border border-border/80 bg-card/40 p-3 sm:p-4">
+                <h3 className="text-base font-bold">Pace delta</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  You − rival · negative means you were faster · scale uses clean laps
+                </p>
+                {rows.some((row) => row.delta != null) ? (
+                  <>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs">
+                      <span className="inline-flex items-center gap-2">
+                        <i className="size-3 rounded-sm bg-emerald-500" aria-hidden="true" />
+                        You faster
+                      </span>
+                      <span className="inline-flex items-center gap-2">
+                        <i className="size-3 rounded-sm bg-red-500" aria-hidden="true" />
+                        Rival faster
+                      </span>
+                    </div>
+                    <div className="mt-2 h-56 min-w-0 sm:h-72">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={rows}
+                          margin={{ top: 12, right: 8, left: 0, bottom: 8 }}
+                          onMouseMove={(state) => {
+                            const lap = Number(state?.activeLabel);
+                            if (Number.isInteger(lap) && lap > 0) setActiveLap(lap);
+                          }}
+                          onMouseLeave={() => setActiveLap(null)}
+                        >
+                          <CartesianGrid stroke="var(--border)" />
+                          <XAxis
+                            dataKey="lap"
+                            type="number"
+                            scale="linear"
+                            domain={["dataMin - 0.5", "dataMax + 0.5"]}
+                            allowDecimals={false}
+                            interval="preserveStartEnd"
+                            minTickGap={16}
+                            stroke="var(--muted-foreground)"
+                            tick={{ fontSize: 11 }}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            width={64}
+                            domain={deltaDomain ?? ["auto", "auto"]}
+                            allowDataOverflow
+                            stroke="var(--muted-foreground)"
+                            tick={{ fontSize: 11 }}
+                            tickLine={false}
+                            tickFormatter={(value) =>
+                              `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)}s`
+                            }
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              background: "var(--popover)",
+                              borderColor: "var(--border)",
+                              color: "var(--foreground)",
+                            }}
+                            labelFormatter={(value) => comparisonLapLabel(value, rows)}
+                            formatter={(value) => [
+                              formatComparisonDelta(
+                                typeof value === "number" ? value : null,
+                                "lap_time",
+                              ),
+                              "You − rival",
+                            ]}
+                          />
+                          <ReferenceLine y={0} stroke="var(--muted-foreground)" />
+                          {neutralizationMarkers.map(({ startLap, endLap, status }) => (
+                            <ReferenceArea
+                              key={`${startLap}-${endLap}-${status}`}
+                              x1={startLap - 0.5}
+                              x2={endLap + 0.5}
+                              fill={NEUTRALIZATION_COLORS[status]}
+                              fillOpacity={0.12}
+                              stroke={NEUTRALIZATION_COLORS[status]}
+                              strokeOpacity={0.5}
+                            />
+                          ))}
+                          {activeLap != null && (
+                            <ReferenceLine
+                              x={activeLap}
+                              stroke="var(--foreground)"
+                              strokeDasharray="4 4"
+                              strokeOpacity={0.75}
+                            />
+                          )}
+                          <Bar
+                            dataKey="delta"
+                            name="You − rival"
+                            barSize={16}
+                            isAnimationActive={false}
+                          >
+                            {rows.map((row) => (
+                              <Cell key={row.lap} fill={paceColor(row.delta)} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <p className="mt-1 text-center text-xs text-muted-foreground">Lap</p>
+                  </>
+                ) : (
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    No laps have times recorded for both drivers.
+                  </p>
+                )}
+              </section>
             </div>
           ) : (
             <p className="text-muted-foreground">Lap times were not recorded for this pair.</p>
@@ -305,6 +447,16 @@ function ComparisonPanel({
       )}
     </section>
   );
+}
+
+function comparisonLapLabel(value: unknown, rows: ComparisonLapRow[]) {
+  const row = rows.find((item) => item.lap === Number(value));
+  const statuses: string[] = [];
+  const playerStatus = neutralizationType(row?.playerNeutralization);
+  const rivalStatus = neutralizationType(row?.rivalNeutralization);
+  if (playerStatus) statuses.push(`You: ${playerStatus}`);
+  if (rivalStatus) statuses.push(`Rival: ${rivalStatus}`);
+  return statuses.length ? `Lap ${value} · ${statuses.join(" · ")}` : `Lap ${value}`;
 }
 
 function DriverSummaryCard({ driver, label }: { driver: ComparisonDriver; label: string }) {

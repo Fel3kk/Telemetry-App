@@ -151,6 +151,74 @@ describe("title race finds the player", () => {
     assert.equal(m.player?.points, 25);
     assert.equal(m.leader?.name, "FELEDZIAK");
   });
+
+  test("merges a shortened surname when it matches one full driver name", () => {
+    const sessions = [
+      makeSession({
+        season: 2,
+        category: "Race",
+        session_type: "Race",
+        track_name: "Melbourne",
+        created_at: "2026-01-01",
+        driver_name: "PIOTR FELEDZIAK",
+        race_story: {
+          player_name: "PIOTR FELEDZIAK",
+          classification: [
+            { name: "PIOTR FELEDZIAK", position: 2, status: "FINISHED" },
+            { name: "BOTTAS", position: 1, status: "FINISHED" },
+          ],
+        },
+      }),
+      makeSession({
+        season: 2,
+        category: "Race",
+        session_type: "Race",
+        track_name: "Shanghai",
+        created_at: "2026-01-02",
+        driver_name: "PIOTR FELEDZIAK",
+        race_story: {
+          player_name: "PIOTR FELEDZIAK",
+          classification: [
+            { name: "FELEDZIAK", position: 1, status: "FINISHED" },
+            { name: "BOTTAS", position: 2, status: "FINISHED" },
+          ],
+        },
+      }),
+    ];
+
+    const title = computeTitleMath(sessions, 2);
+    const standings = title.standings;
+    assert.equal(standings.filter((driver) => driver.name === "PIOTR FELEDZIAK").length, 1);
+    assert.equal(standings.find((driver) => driver.name === "PIOTR FELEDZIAK")?.points, 43);
+    assert.equal(title.player?.name, "PIOTR FELEDZIAK");
+    assert.equal(title.player?.points, 43);
+  });
+
+  test("does not merge a surname shared by multiple full driver names", () => {
+    const sessions = [
+      makeSession({
+        season: 2,
+        category: "Race",
+        session_type: "Race",
+        driver_name: "PIOTR FELEDZIAK",
+        race_story: {
+          player_name: "PIOTR FELEDZIAK",
+          classification: [
+            { name: "ANNA FELEDZIAK", position: 1, status: "FINISHED" },
+            { name: "PIOTR FELEDZIAK", position: 2, status: "FINISHED" },
+            { name: "FELEDZIAK", position: 3, status: "FINISHED" },
+          ],
+        },
+      }),
+    ];
+
+    const standings = computeTitleMath(sessions, 2).standings;
+    assert.deepEqual(standings.map((driver) => driver.name).sort(), [
+      "ANNA FELEDZIAK",
+      "FELEDZIAK",
+      "PIOTR FELEDZIAK",
+    ]);
+  });
 });
 
 describe("driver season and career profiles", () => {

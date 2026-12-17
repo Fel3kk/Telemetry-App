@@ -125,6 +125,20 @@ export function RaceEngineering({ season, track }: { season: number; track: stri
   const optimal = useMemo(() => theoreticalBestLap(sessions ?? []), [sessions]);
   const tyres = useMemo(() => tyreDegradation(sessions ?? []), [sessions]);
   const fuelRows = useMemo(() => fuelCorrectedPace(sessions ?? []), [sessions]);
+  const telemetrySummary = useMemo(() => {
+    const laps = (sessions ?? []).flatMap((session) => session.lap_history);
+    return {
+      lapRecords: laps.length,
+      tyreReadings: laps.filter((lap) =>
+        Object.values(lap.tyre_wear ?? {}).some(
+          (wear) => typeof wear === "number" && Number.isFinite(wear),
+        ),
+      ).length,
+      fuelReadings: laps.filter(
+        (lap) => typeof lap.fuel_kg === "number" && Number.isFinite(lap.fuel_kg),
+      ).length,
+    };
+  }, [sessions]);
 
   if (!authReady) return <p role="status">Loading your account…</p>;
   if (authError)
@@ -136,7 +150,7 @@ export function RaceEngineering({ season, track }: { season: number; track: stri
   if (!owner) return <p className="text-muted-foreground">Sign in to use race engineering.</p>;
 
   return (
-    <section className="min-w-0 space-y-6" aria-label="Race engineering">
+    <section className="min-w-0 space-y-4 sm:space-y-6" aria-label="Race engineering">
       {telemetryQuery.isPending ? (
         <p role="status">Loading practice and qualifying telemetry…</p>
       ) : telemetryQuery.isError ? (
@@ -149,12 +163,77 @@ export function RaceEngineering({ season, track }: { season: number; track: stri
         </div>
       ) : (
         <>
+          <EngineeringOverview
+            season={season}
+            track={track}
+            sessionCount={sessions?.length ?? 0}
+            {...telemetrySummary}
+          />
           <TheoreticalBest analysis={optimal} sessionCount={sessions?.length ?? 0} />
           <TyreAnalyzer analysis={tyres} />
           <FuelPace rows={fuelRows} />
         </>
       )}
       <SetupNotebook owner={owner} track={track} slug={slug} />
+    </section>
+  );
+}
+
+function EngineeringOverview({
+  season,
+  track,
+  sessionCount,
+  lapRecords,
+  tyreReadings,
+  fuelReadings,
+}: {
+  season: number;
+  track: string;
+  sessionCount: number;
+  lapRecords: number;
+  tyreReadings: number;
+  fuelReadings: number;
+}) {
+  const stats = [
+    { label: "Sessions", value: sessionCount, detail: "Practice & qualifying" },
+    { label: "Lap records", value: lapRecords, detail: "Saved lap entries" },
+    { label: "Tyre readings", value: tyreReadings, detail: "Laps with wear data" },
+    { label: "Fuel readings", value: fuelReadings, detail: "Laps with fuel data" },
+  ];
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card/70 to-card/40 p-3 sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
+            Weekend telemetry
+          </p>
+          <h2 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">
+            {titleCaseTrack(track)}
+          </h2>
+        </div>
+        <p className="rounded-full border border-border/70 bg-background/50 px-3 py-1 text-xs font-semibold text-muted-foreground">
+          Season {season}
+        </p>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {stats.map((stat) => (
+          <div
+            key={stat.label}
+            className="min-w-0 rounded-lg border border-border/70 bg-background/55 p-3"
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:text-xs">
+              {stat.label}
+            </p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-foreground sm:text-3xl">
+              {stat.value.toLocaleString()}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
+              {stat.detail}
+            </p>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -167,9 +246,9 @@ function TheoreticalBest({
   sessionCount: number;
 }) {
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card/30 p-4">
+    <section className="space-y-3 rounded-xl border border-border/80 bg-card/50 p-3 sm:p-5">
       <div>
-        <h2 className="text-lg font-bold">Theoretical best lap</h2>
+        <h2 className="text-lg font-bold sm:text-xl">Theoretical best lap</h2>
         <p className="text-xs text-muted-foreground">
           Best valid S1, S2, and S3 across {sessionCount} practice and qualifying sessions.
         </p>
@@ -180,7 +259,7 @@ function TheoreticalBest({
         </p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
             <MetricCard
               label="Potential"
               value={formatEngineeringTime(analysis.potentialTime)}
@@ -197,7 +276,7 @@ function TheoreticalBest({
               detail="Actual best minus theoretical"
             />
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {analysis.sectorGains.map((sector) => (
               <div
                 key={sector.sector}
@@ -222,9 +301,9 @@ function TheoreticalBest({
 
 function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradation> }) {
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card/30 p-4">
+    <section className="space-y-3 rounded-xl border border-border/80 bg-card/50 p-3 sm:p-5">
       <div>
-        <h2 className="text-lg font-bold">Tyre degradation & pit window</h2>
+        <h2 className="text-lg font-bold sm:text-xl">Tyre degradation & pit window</h2>
         <p className="text-xs text-muted-foreground">
           Lap time against average recorded tyre wear. The 80% marker is a wear-threshold heuristic,
           not a simulator-specific cliff model.
@@ -248,9 +327,9 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
               </span>
             ))}
           </div>
-          <div className="h-64 min-w-0">
+          <div className="h-56 min-w-0 sm:h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 8, right: 20, bottom: 8, left: 8 }}>
+              <ScatterChart margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
                 <CartesianGrid stroke="var(--border)" />
                 <XAxis
                   type="number"
@@ -258,6 +337,7 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
                   name="Tyre wear"
                   unit="%"
                   stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 11 }}
                 />
                 <YAxis
                   type="number"
@@ -265,6 +345,7 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
                   name="Lap time"
                   domain={["auto", "auto"]}
                   stroke="var(--muted-foreground)"
+                  tick={{ fontSize: 10 }}
                   tickFormatter={(value) => formatEngineeringTime(Number(value))}
                 />
                 <Tooltip
@@ -297,7 +378,7 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
             </ResponsiveContainer>
           </div>
           <p className="text-center text-xs text-muted-foreground">Average tyre wear (%)</p>
-          <div className="grid gap-2 md:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {analysis.compounds.map((compound) => (
               <article
                 key={compound.compound}
@@ -346,9 +427,9 @@ function FuelPace({ rows }: { rows: ReturnType<typeof fuelCorrectedPace> }) {
     label: `${compactSessionName(row.session)} L${row.lap}`,
   }));
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card/30 p-4">
+    <section className="space-y-3 rounded-xl border border-border/80 bg-card/50 p-3 sm:p-5">
       <div>
-        <h2 className="text-lg font-bold">Fuel-corrected true pace</h2>
+        <h2 className="text-lg font-bold sm:text-xl">Fuel-corrected true pace</h2>
         <p className="text-xs text-muted-foreground">
           Normalizes each session to its median recorded fuel load using an estimated 0.30 s per 10
           kg. This isolates fuel weight only; traffic, tyres, weather, and setup still affect lap
@@ -360,19 +441,19 @@ function FuelPace({ rows }: { rows: ReturnType<typeof fuelCorrectedPace> }) {
           No valid lap times with recorded fuel levels are available.
         </p>
       ) : (
-        <div className="h-72 min-w-0">
+        <div className="h-64 min-w-0 sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartRows} margin={{ top: 12, right: 20, left: 8, bottom: 18 }}>
+            <LineChart data={chartRows} margin={{ top: 12, right: 8, left: 0, bottom: 18 }}>
               <CartesianGrid stroke="var(--border)" />
               <XAxis
                 dataKey="label"
                 interval="preserveStartEnd"
-                minTickGap={40}
-                angle={-30}
+                minTickGap={48}
+                angle={-40}
                 textAnchor="end"
-                tick={{ fontSize: 10 }}
-                tickMargin={12}
-                height={64}
+                tick={{ fontSize: 9 }}
+                tickMargin={10}
+                height={70}
                 stroke="var(--muted-foreground)"
               />
               <YAxis
@@ -488,9 +569,9 @@ function SetupNotebook({ owner, track, slug }: { owner: string; track: string; s
   }
 
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card/30 p-4">
+    <section className="space-y-4 rounded-xl border border-border/80 bg-card/50 p-3 sm:p-5">
       <div className="space-y-3">
-        <h2 className="text-lg font-bold">Car setup notebook</h2>
+        <h2 className="text-lg font-bold sm:text-xl">Car setup notebook</h2>
         <p className="text-xs text-muted-foreground">
           Owner-saved for {titleCaseTrack(track)} across seasons and devices.
         </p>
@@ -507,7 +588,7 @@ function SetupNotebook({ owner, track, slug }: { owner: string; track: string; s
         </div>
       ) : (
         <form className="space-y-4" onSubmit={save}>
-          <div>
+          <div className="space-y-3">
             <fieldset className="min-w-0 space-y-3 rounded-lg border border-border/70 bg-background/30 p-3 sm:p-4">
               <legend className="px-1 text-sm font-semibold">Aerodynamics & differential</legend>
               <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -609,7 +690,7 @@ function SetupNotebook({ owner, track, slug }: { owner: string; track: string; s
                   value={form.personalBest}
                   onChange={(event) => update("personalBest", event.target.value)}
                   placeholder="1:23.456"
-                  className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base text-foreground sm:text-sm"
                 />
               </label>
               <label className="min-w-0 text-xs text-muted-foreground">
@@ -618,7 +699,7 @@ function SetupNotebook({ owner, track, slug }: { owner: string; track: string; s
                   value={form.notes}
                   onChange={(event) => update("notes", event.target.value)}
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-input bg-background p-3 text-sm text-foreground"
+                  className="mt-1 min-h-24 w-full rounded-md border border-input bg-background p-3 text-base text-foreground sm:text-sm"
                 />
               </label>
             </div>
@@ -628,8 +709,12 @@ function SetupNotebook({ owner, track, slug }: { owner: string; track: string; s
               {saveError}
             </p>
           )}
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={saveStatus === "saving"}>
+          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+            <Button
+              type="submit"
+              disabled={saveStatus === "saving"}
+              className="min-h-11 w-full sm:w-auto"
+            >
               {saveStatus === "saving" ? "Saving…" : "Save setup"}
             </Button>
             {saveStatus === "saved" && (
@@ -663,7 +748,7 @@ function SetupNumber({
         step={step}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+        className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base text-foreground sm:text-sm"
       />
     </label>
   );
@@ -728,11 +813,11 @@ function setupData(form: SetupForm): SetupData {
 
 function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
-    <div className="rounded-lg border border-border/70 bg-background/40 p-3">
+    <div className="min-w-0 rounded-lg border border-border/70 bg-background/55 p-3 sm:p-4">
       <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
         {label}
       </div>
-      <div className="mt-1 text-xl font-black tabular-nums">{value}</div>
+      <div className="mt-1 break-words text-lg font-black tabular-nums sm:text-xl">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{detail}</div>
     </div>
   );

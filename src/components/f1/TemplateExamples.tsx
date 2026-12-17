@@ -7,6 +7,7 @@ const BASE = (import.meta.env.BASE_URL || "/").replace(/\/+$/, "") + "/";
 const FILES = {
   race: { url: `${BASE}app/telemetry_template.json`, name: "telemetry_template.json" },
   quali: { url: `${BASE}app/qualifying_template.json`, name: "qualifying_template.json" },
+  standings: { url: `${BASE}app/Race_Melbourne.json`, name: "Race_Melbourne.json" },
 } as const;
 
 const GUIDE: Record<keyof typeof FILES, [string, string][]> = {
@@ -27,6 +28,11 @@ const GUIDE: Record<keyof typeof FILES, [string, string][]> = {
     ["results", "Each driver's best lap plus its sectors s1/s2/s3"],
     ["lap_history", "Your laps in the session (out lap, flying lap…)"],
     ["race_story.classification", "Best lap in ms per driver — used for personal records"],
+  ],
+  standings: [
+    ["track_name · season · created_at", "Race identity and round date"],
+    ["classification", "Final or DNF positions, team and status"],
+    ["lap_history · stints", "Left empty for standings-only race files"],
   ],
 };
 
@@ -86,6 +92,7 @@ export function TemplateExamples() {
         <Tabs defaultValue="race" className="min-h-0">
           <TabsList>
             <TabsTrigger value="race">Race</TabsTrigger>
+            <TabsTrigger value="standings">Standings only</TabsTrigger>
             <TabsTrigger value="quali">Qualifying</TabsTrigger>
           </TabsList>
           {(Object.keys(FILES) as (keyof typeof FILES)[]).map((k) => (
@@ -106,7 +113,7 @@ export function TemplateExamples() {
                 download={FILES[k].name}
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90"
               >
-                <Download className="h-3.5 w-3.5" /> Download {k === "race" ? "race" : "qualifying"} example
+                <Download className="h-3.5 w-3.5" /> Download {k === "race" ? "race" : k === "quali" ? "qualifying" : "standings-only race"} example
               </a>
             </TabsContent>
           ))}

@@ -82,6 +82,50 @@ function entryIsDnf(e: any): boolean {
   return e?.is_dnf === true || (status.length > 0 && !/FINISHED|ACTIVE/.test(status));
 }
 
+function titleRaceAliases(sessions: Session[]) {
+  const names = new Set<string>();
+  for (const session of sessions) {
+    names.add(normalizeDriver(playerNameOf(session)));
+    for (const entry of classificationOf(session)) {
+      names.add(normalizeDriver(entry?.name));
+    }
+    for (const entry of Array.isArray(session.race_story?.starting_grid)
+      ? session.race_story.starting_grid
+      : []) {
+      names.add(normalizeDriver(entry?.name));
+    }
+    names.add(normalizeDriver(session.race_story?.fastest_lap?.name));
+  }
+  names.delete("");
+
+  const fullNamesBySurname = new Map<string, Set<string>>();
+  for (const name of names) {
+    if (!name.includes(" ")) continue;
+    const surname = name.split(" ").at(-1)!;
+    const matches = fullNamesBySurname.get(surname) ?? new Set<string>();
+    matches.add(name);
+    fullNamesBySurname.set(surname, matches);
+  }
+
+  const aliases = new Map<string, string>();
+  for (const name of names) {
+    if (name.includes(" ")) continue;
+    const matches = fullNamesBySurname.get(name);
+    if (matches?.size === 1) aliases.set(name, matches.values().next().value!);
+  }
+  return aliases;
+}
+
+function canonicalTitleRaceName(value: unknown, aliases: ReadonlyMap<string, string>) {
+  const name = normalizeDriver(value);
+  return aliases.get(name) ?? name;
+}
+
+function standingName(value: unknown, aliases: ReadonlyMap<string, string>) {
+  const name = String(value || "").toUpperCase();
+  return aliases.get(normalizeDriver(name)) ?? name;
+}
+
 export type DriverStanding = {
   name: string;
   team: string;
@@ -108,7 +152,10 @@ export type ConstructorStanding = {
 
 // Championship standings for one season, scored from each race/sprint
 // classification (same points tables as the legacy standings view).
-export function computeStandings(sessions: Session[]): DriverStanding[] {
+function calculateStandings(
+  sessions: Session[],
+  aliases: ReadonlyMap<string, string>,
+): DriverStanding[] {
   const map = new Map<string, DriverStanding>();
   const scoring = sessions
     .filter((s) => isRaceResultSession(s))
@@ -117,7 +164,7 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
     const kind = isRaceResultSession(s);
     const table = kind === "Sprint" ? SPRINT_POINTS : RACE_POINTS;
     for (const e of classificationOf(s)) {
-      const name = String(e?.name || "").toUpperCase();
+      const name = standingName(e?.name, aliases);
       if (!name) continue;
       const d = map.get(name) ?? {
         name,
@@ -159,9 +206,10 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
       ? s.race_story.starting_grid
       : [];
     const pole = startingGrid.find((entry) => Number(entry.position) === 1);
-    const poleName = String(
+    const poleName = standingName(
       pole?.name || (Number(s.starting_position) === 1 ? playerNameOf(s) : ""),
-    ).toUpperCase();
+      aliases,
+    );
     if (poleName) {
       const d = map.get(poleName) ?? {
         name: poleName,
@@ -183,9 +231,10 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
       map.set(poleName, d);
     }
 
-    const fastestLapName = String(
+    const fastestLapName = standingName(
       s.race_story?.fastest_lap?.name || (s.race_story?.player_fastest_lap ? playerNameOf(s) : ""),
-    ).toUpperCase();
+      aliases,
+    );
     if (kind === "Race" && fastestLapName) {
       const d = map.get(fastestLapName) ?? {
         name: fastestLapName,
@@ -209,6 +258,10 @@ export function computeStandings(sessions: Session[]): DriverStanding[] {
   return Array.from(map.values()).sort(
     (a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name),
   );
+}
+
+export function computeStandings(sessions: Session[]): DriverStanding[] {
+  return calculateStandings(sessions, new Map());
 }
 
 export function computeConstructorStandings(sessions: Session[]): ConstructorStanding[] {
@@ -359,7 +412,8 @@ export function computeTitleMath(
   const sprints = opts.sprints ?? new Set<string>();
   const extras = opts.extras ?? new Set<string>();
   const seasonSessions = sessions.filter((s) => Number(s.season) === season);
-  const standings = computeStandings(seasonSessions);
+  const aliases = titleRaceAliases(seasonSessions);
+  const standings = calculateStandings(seasonSessions, aliases);
   const races = seasonSessions.filter((s) => isRaceResultSession(s) === "Race");
   const sprintRaces = seasonSessions.filter((s) => isRaceResultSession(s) === "Sprint");
   const racedSlugs = new Set(races.map((s) => trackSlug(s.track_name)));
@@ -403,7 +457,7 @@ export function computeTitleMath(
   const sprintsLeft = rounds.filter(
     (r) => r.sprint && !r.sprintDone && !r.done && !excluded.has(r.slug),
   ).length;
-  const playerName = seasonPlayerName(seasonSessions);
+  const playerName = canonicalTitleRaceName(seasonPlayerName(seasonSessions), aliases);
   const player = standings.find((d) => d.name === playerName) ?? null;
   const leader = standings[0] ?? null;
   const racesLeft = remaining.length;

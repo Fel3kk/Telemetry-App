@@ -271,6 +271,19 @@ export function neutralizationLabel(value: number | string | undefined) {
   return Number.isFinite(number) ? null : String(value);
 }
 
+export type NeutralizationType = "SC" | "VSC" | "Red flag";
+
+export function neutralizationType(value: string | null | undefined): NeutralizationType | null {
+  const status = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (!status) return null;
+  if (status.includes("RED")) return "Red flag";
+  if (status.includes("VSC") || status.includes("VIRTUAL")) return "VSC";
+  if (status.includes("SAFETY") || /(^|[^A-Z])SC([^A-Z]|$)/.test(status)) return "SC";
+  return null;
+}
+
 function isUncleanLap(lap: TelemetryLap | undefined, previous: TelemetryLap | undefined) {
   return Boolean(
     (lap &&
@@ -298,6 +311,43 @@ export type ComparisonLapRow = {
   playerLap?: TelemetryLap;
   rivalLap?: TelemetryLap;
 };
+
+export function neutralizationOverlays(rows: ComparisonLapRow[]) {
+  const lapsByStatus = new Map<NeutralizationType, Set<number>>();
+  for (const row of rows) {
+    const statuses = new Set<NeutralizationType>();
+    for (const value of [row.playerNeutralization, row.rivalNeutralization]) {
+      const status = neutralizationType(value);
+      if (status) statuses.add(status);
+    }
+    for (const status of statuses) {
+      const laps = lapsByStatus.get(status) ?? new Set<number>();
+      laps.add(row.lap);
+      lapsByStatus.set(status, laps);
+    }
+  }
+
+  const ranges = [...lapsByStatus].flatMap(([status, lapSet]) => {
+    const laps = [...lapSet].sort((a, b) => a - b);
+    if (!laps.length) return [];
+    const statusRanges: { startLap: number; endLap: number; status: NeutralizationType }[] = [];
+    let startLap = laps[0]!;
+    let endLap = startLap;
+    for (const lap of laps.slice(1)) {
+      if (lap === endLap + 1) {
+        endLap = lap;
+      } else {
+        statusRanges.push({ startLap, endLap, status });
+        startLap = lap;
+        endLap = lap;
+      }
+    }
+    statusRanges.push({ startLap, endLap, status });
+    return statusRanges;
+  });
+
+  return ranges.sort((a, b) => a.startLap - b.startLap || a.status.localeCompare(b.status));
+}
 
 export function compareLaps(
   player: ComparisonDriver,
