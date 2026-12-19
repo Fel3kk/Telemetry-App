@@ -40,17 +40,27 @@ export function driverProfileImage(
   const image = SEASON_2_DRIVER_PROFILE_IMAGES[normalizeDriver(name)];
   if (!image) return DRIVER_PROFILE_PLACEHOLDER;
   if (season === 2) return image;
-  if (season !== 1) return DRIVER_PROFILE_PLACEHOLDER;
 
-  const teamInSeasonOne = teamHistory.find((entry) => entry.season === 1)?.team;
-  const teamInSeasonTwo = teamHistory.find((entry) => entry.season === 2)?.team;
-  if (
-    !teamInSeasonOne ||
-    !teamInSeasonTwo ||
-    canonicalTeam(teamInSeasonOne) !== canonicalTeam(teamInSeasonTwo)
-  ) {
-    return DRIVER_PROFILE_PLACEHOLDER;
+  const sourceSeason = 2;
+  if (!Number.isInteger(season) || season < 1) return DRIVER_PROFILE_PLACEHOLDER;
+
+  const teamBySeason = new Map(
+    teamHistory.map((entry) => [entry.season, canonicalTeam(entry.team)]).filter(([, team]) => team),
+  );
+  const sourceTeam = teamBySeason.get(sourceSeason);
+  if (!sourceTeam) return DRIVER_PROFILE_PLACEHOLDER;
+
+  const step = season < sourceSeason ? -1 : 1;
+  let previousSeason = sourceSeason;
+  let previousTeam = sourceTeam;
+  while (previousSeason !== season) {
+    const nextSeason = previousSeason + step;
+    const nextTeam = teamBySeason.get(nextSeason);
+    if (!nextTeam || nextTeam !== previousTeam) return DRIVER_PROFILE_PLACEHOLDER;
+    previousSeason = nextSeason;
+    previousTeam = nextTeam;
   }
+
   return image;
 }
 

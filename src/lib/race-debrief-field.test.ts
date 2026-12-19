@@ -10,5 +10,11 @@ describe("debrief field data", () => {
     const f = buildDebriefFacts({ track_name: "Monza", category: "Race", driver_name: "Me", finishing_position: 5, lap_history: laps(10, 91) as never, other_driver_lap_histories: others as never });
     expect(f.driver_lap_comparisons).toHaveLength(12);
     expect(f.driver_lap_comparisons[11].lap_times_s).toHaveLength(10);
+    expect(f.driver_lap_comparisons[11].lap_times[0]).toEqual({
+      lap: 1,
+      time_s: 101,
+      lap_time: "01:41.000",
+    });
+    expect(f.lap_times[0]).toEqual({ lap: 1, time_s: 91, lap_time: "01:31.000" });
   });
 });

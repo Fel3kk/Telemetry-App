@@ -493,6 +493,17 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** Compact, number-only summary of one session for the model. */
 const num = (v: unknown) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null);
 
+/** Race-engineer display format: two-digit minutes, seconds and milliseconds. */
+export function formatLapTime(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return null;
+  const totalMilliseconds = Math.round(seconds * 1000);
+  const minutes = Math.floor(totalMilliseconds / 60_000);
+  const remainingMilliseconds = totalMilliseconds % 60_000;
+  const wholeSeconds = Math.floor(remainingMilliseconds / 1000);
+  const milliseconds = remainingMilliseconds % 1000;
+  return `${String(minutes).padStart(2, "0")}:${String(wholeSeconds).padStart(2, "0")}.${String(milliseconds).padStart(3, "0")}`;
+}
+
 /** Compact summary of another session from the same weekend (results only). */
 export function buildWeekendSessionSummary(s: DebriefSession) {
   const rows = Array.isArray(s.results) ? s.results : [];
@@ -551,7 +562,9 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
           .map((lap) => ({ lap: lap.lap, time_s: lapSeconds(lap[sector]) }))
           .filter((entry): entry is { lap: number; time_s: number } => entry.time_s !== null)
           .sort((a, b) => a.time_s - b.time_s)[0];
-        return best ? [[sector, best]] : [];
+        return best
+          ? [[sector, { lap: best.lap, time_s: r3(best.time_s), lap_time: formatLapTime(best.time_s) }]]
+          : [];
       }),
     );
     const stintBest = [...stintCleanLaps].sort((a, b) => a.time_s - b.time_s)[0];
@@ -571,7 +584,13 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
       clean_median_lap_s: stintCleanLaps.length
         ? r3(median(stintCleanLaps.map((lap) => lap.time_s)))
         : null,
-      best_clean_lap: stintBest ? { lap: stintBest.lap, time_s: r3(stintBest.time_s) } : null,
+      best_clean_lap: stintBest
+        ? {
+            lap: stintBest.lap,
+            time_s: r3(stintBest.time_s),
+            lap_time: formatLapTime(stintBest.time_s),
+          }
+        : null,
       clean_pace_change_s: paceChange === null ? null : r3(paceChange),
       best_sectors: bestSectors,
       start_wear_pct: startWear === null ? null : r3(startWear),
@@ -628,6 +647,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
             name: c.entry.name,
             team: c.entry.team,
             best_lap_s: rivalBestLap,
+            best_lap: formatLapTime(rivalBestLap),
             gap_to_driver_best_s:
               playerBestLap !== null && rivalBestLap !== null
                 ? r3(playerBestLap - rivalBestLap)
@@ -677,6 +697,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
         position_gained: positionGained,
         field_size: positionedResults.length,
         official_best_lap_s: playerBestLap === null ? null : r3(playerBestLap),
+        official_best_lap: formatLapTime(playerBestLap),
         official_best_lap_rank: bestLapRank || null,
         gap_to_fastest_s:
           playerBestLap !== null && fastestClassified
@@ -737,6 +758,8 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
                       player_time_s: r3(playerTime),
                       driver_time_s: r3(driverTime),
                       player_minus_driver_s: r3(playerTime - driverTime),
+                      player_lap_time: formatLapTime(playerTime),
+                      driver_lap_time: formatLapTime(driverTime),
                     },
                   ];
             })
@@ -777,6 +800,10 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
             lap_times_s: driverLaps.map((lap) => {
               const t = lapSeconds(lap.lap_time);
               return t === null ? null : r3(t);
+            }),
+            lap_times: driverLaps.map((lap) => {
+              const t = lapSeconds(lap.lap_time);
+              return { lap: lap.lap, time_s: t === null ? null : r3(t), lap_time: formatLapTime(t) };
             }),
             pit_laps: verifiedPitLaps(driverLaps),
             stints: driverStints,
@@ -825,6 +852,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
       ? {
           position: mine.pos,
           best_lap_s: mine.best,
+          best_lap: formatLapTime(mine.best),
           gap_to_pole_s: gap(mine.best, pole?.best),
           gap_to_car_ahead_s: gap(mine.best, ahead?.best),
           sector_gap_to_pole_s: pole
@@ -854,7 +882,9 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
         .map((lap) => ({ lap: lap.lap, time_s: lapSeconds(lap[sector]) }))
         .filter((entry): entry is { lap: number; time_s: number } => entry.time_s !== null)
         .sort((a, b) => a.time_s - b.time_s)[0];
-      return best ? [[sector, best]] : [];
+      return best
+        ? [[sector, { lap: best.lap, time_s: r3(best.time_s), lap_time: formatLapTime(best.time_s) }]]
+        : [];
     }),
   );
   return {
@@ -862,6 +892,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
     session: s.session_type || s.category,
     category: s.category,
     driver: s.driver_name,
+    lap_time_format: "mm:ss.mmm",
     grid: s.starting_position ?? null,
     finish: s.finishing_position ?? null,
     status: me?.status || null,
@@ -869,10 +900,15 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
     laps_completed: laps.length,
     best_lap_s: bestLap !== null ? r3(bestLap) : null,
     lap_pace: {
-      best_clean_lap: bestCleanLap && { ...bestCleanLap, time_s: r3(bestCleanLap.time_s) },
+      best_clean_lap: bestCleanLap && {
+        ...bestCleanLap,
+        time_s: r3(bestCleanLap.time_s),
+        lap_time: formatLapTime(bestCleanLap.time_s),
+      },
       slowest_clean_lap: slowestCleanLap && {
         ...slowestCleanLap,
         time_s: r3(slowestCleanLap.time_s),
+        lap_time: formatLapTime(slowestCleanLap.time_s),
       },
       median_clean_lap_s: cleanRaceLaps.length
         ? r3(median(cleanRaceLaps.map((lap) => lap.time_s)))
@@ -888,6 +924,11 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
           .filter((l) => l.role === "push")
           .map((l) => l.time_s)
       : null,
+    push_laps: isQuali
+      ? classifyQualifyingLaps(laps)
+          .filter((l) => l.role === "push")
+          .map((l) => ({ lap: l.lap, time_s: l.time_s, lap_time: formatLapTime(l.time_s) }))
+      : null,
     safety_car_laps: laps.filter((l) => Number(l.sc_status || 0) > 0).map((l) => l.lap),
     fuel_used_kg: fuelStart !== null && fuelEnd !== null ? r3(fuelStart - fuelEnd) : null,
     fuel_left_kg: fuelEnd,
@@ -901,6 +942,10 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
     lap_times_s: laps.map((l) => {
       const t = lapSeconds(l.lap_time);
       return t === null ? null : r3(t);
+    }),
+    lap_times: laps.map((l) => {
+      const t = lapSeconds(l.lap_time);
+      return { lap: l.lap, time_s: t === null ? null : r3(t), lap_time: formatLapTime(t) };
     }),
     overtakes_made: Array.isArray(story.overtakes_made) ? story.overtakes_made.length : null,
     overtakes_suffered: Array.isArray(story.overtakes_suffered)
@@ -921,6 +966,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
       status: c.status || null,
       points: num(c.points),
       best_lap: c.best_lap_str || null,
+      best_lap_formatted: formatLapTime(resultBestLap(c)),
     })),
     player_position_by_lap: (story.position_history ?? [])
       .map((p) => [num(p.lap), num(p.position)])

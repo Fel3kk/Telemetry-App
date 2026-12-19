@@ -6,6 +6,7 @@ import {
   splitStints,
   verifiedPitLaps,
   classifyQualifyingLaps,
+  formatLapTime,
   type DebriefLap,
 } from "./race-debrief";
 
@@ -102,6 +103,12 @@ describe("race consistency", () => {
 });
 
 describe("debrief facts", () => {
+  it("formats lap times as mm:ss.mmm", () => {
+    expect(formatLapTime(89)).toBe("01:29.000");
+    expect(formatLapTime(89.456)).toBe("01:29.456");
+    expect(formatLapTime(null)).toBeNull();
+  });
+
   it("counts pitting and in-pits status for the same stop once", () => {
     const data = laps([90, 90, 90, 90, 90, 90], (n) => ({
       pit_status: n === 2 ? 1 : n === 3 ? 2 : 0,
@@ -218,12 +225,24 @@ describe("debrief facts", () => {
       s3: "30.000",
     }));
     const facts = buildDebriefFacts({ track_name: "Spa", category: "Race", lap_history: data });
-    expect(facts.lap_pace.best_clean_lap).toEqual({ lap: 3, time_s: 89 });
-    expect(facts.lap_pace.slowest_clean_lap).toEqual({ lap: 2, time_s: 91 });
+    expect(facts.lap_pace.best_clean_lap).toEqual({
+      lap: 3,
+      time_s: 89,
+      lap_time: "01:29.000",
+    });
+    expect(facts.lap_pace.slowest_clean_lap).toEqual({
+      lap: 2,
+      time_s: 91,
+      lap_time: "01:31.000",
+    });
     expect(facts.lap_pace.best_sectors).toHaveProperty("s1");
     expect(facts.lap_pace.best_sectors).toHaveProperty("s2");
     expect(facts.lap_pace.best_sectors).toHaveProperty("s3");
-    expect(facts.lap_pace.best_sectors.s1).toEqual({ lap: 2, time_s: 29.002 });
+    expect(facts.lap_pace.best_sectors.s1).toEqual({
+      lap: 2,
+      time_s: 29.002,
+      lap_time: "00:29.002",
+    });
   });
 
   it("reports clean pace, sectors, and measured wear separately for each stint", () => {

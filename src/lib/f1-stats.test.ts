@@ -39,6 +39,44 @@ describe("title race max points", () => {
     assert.equal(m.maxPointsLeft, m.racesLeft * 25 + 8);
   });
 
+  test("qualifying-only uploads add no race points, starts, or completed rounds", () => {
+    const qualiOnly = makeSession({
+      season: 1,
+      track_name: "Melbourne",
+      category: "Qualifying",
+      session_type: "Q3",
+      starting_position: 1,
+      finishing_position: 1,
+      race_story: {
+        player_name: "ALICE",
+        classification: [
+          { name: "ALICE", team: "Team A", position: 1, status: "PENDING" },
+          { name: "BOB", team: "Team B", position: 2, status: "PENDING" },
+        ],
+        starting_grid: [
+          { name: "ALICE", team: "Team A", position: 1 },
+          { name: "BOB", team: "Team B", position: 2 },
+        ],
+        fastest_lap: { name: "ALICE" },
+      },
+    });
+
+    assert.deepEqual(computeStandings([qualiOnly]), []);
+    assert.deepEqual(computeConstructorStandings([qualiOnly]), []);
+
+    const title = computeTitleMath([qualiOnly], 1);
+    assert.equal(title.standings.length, 0);
+    assert.equal(title.racedSlugs.size, 0);
+    assert.equal(title.rounds.find((round) => round.slug === "melbourne")?.done, false);
+
+    const profile = seasonDriverProfiles([qualiOnly], 1).find(
+      (entry) => entry.name === "ALICE",
+    );
+    assert.equal(profile?.stats.totalPoints, 0);
+    assert.equal(profile?.stats.starts, 0);
+    assert.equal(profile?.stats.gpStarts, 0);
+  });
+
   test("a fastest lap does not add a point to the title total", () => {
     const standings = computeStandings([
       makeSession({
@@ -192,6 +230,10 @@ describe("title race finds the player", () => {
     assert.equal(standings.find((driver) => driver.name === "PIOTR FELEDZIAK")?.points, 43);
     assert.equal(title.player?.name, "PIOTR FELEDZIAK");
     assert.equal(title.player?.points, 43);
+    const profiles = seasonDriverProfiles(sessions, 2);
+    assert.equal(profiles.filter((profile) => profile.name === "PIOTR FELEDZIAK").length, 1);
+    assert.equal(profiles.find((profile) => profile.name === "PIOTR FELEDZIAK")?.stats.totalPoints, 43);
+    assert.equal(profiles.some((profile) => profile.name === "FELEDZIAK"), false);
   });
 
   test("does not merge a surname shared by multiple full driver names", () => {
@@ -218,6 +260,10 @@ describe("title race finds the player", () => {
       "FELEDZIAK",
       "PIOTR FELEDZIAK",
     ]);
+    assert.deepEqual(
+      seasonDriverProfiles(sessions, 2).map((profile) => profile.name).sort(),
+      ["ANNA FELEDZIAK", "FELEDZIAK", "PIOTR FELEDZIAK"],
+    );
   });
 });
 

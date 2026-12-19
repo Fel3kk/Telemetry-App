@@ -261,7 +261,7 @@ function calculateStandings(
 }
 
 export function computeStandings(sessions: Session[]): DriverStanding[] {
-  return calculateStandings(sessions, new Map());
+  return calculateStandings(sessions, titleRaceAliases(sessions));
 }
 
 export function computeConstructorStandings(sessions: Session[]): ConstructorStanding[] {
@@ -549,8 +549,11 @@ function calculateDriverSeasonProfile(
   seasonSessions: Session[],
   season: number,
   name: string,
+  aliases: ReadonlyMap<string, string> = new Map(),
 ): DriverSeasonProfile {
   const standings = computeStandings(seasonSessions);
+  const canonicalName = (value: unknown) => canonicalTitleRaceName(value, aliases);
+  const matchesProfileName = (value: unknown) => canonicalName(value) === name;
   const standingIndex = standings.findIndex((driver) => driver.name === name);
   const scoring = seasonSessions.filter((session) => isRaceResultSession(session));
   let wins = 0;
@@ -571,9 +574,9 @@ function calculateDriverSeasonProfile(
 
   for (const session of scoring) {
     const kind = isRaceResultSession(session);
-    const playerSession = playerNameOf(session) === name;
+    const playerSession = matchesProfileName(playerNameOf(session));
     const result = classificationOf(session).find(
-      (entry: any) => String(entry?.name || "").toUpperCase() === name,
+      (entry: any) => matchesProfileName(entry?.name),
     );
     if (!result && !playerSession) continue;
 
@@ -589,7 +592,7 @@ function calculateDriverSeasonProfile(
       : playerSession && badgesFor(session).dnf;
     const gridEntry = Array.isArray(session.race_story?.starting_grid)
       ? session.race_story.starting_grid.find(
-          (entry: any) => String(entry?.name || "").toUpperCase() === name,
+          (entry: any) => matchesProfileName(entry?.name),
         )
       : null;
     const grid =
@@ -601,7 +604,7 @@ function calculateDriverSeasonProfile(
     if (position > 0 && position <= 3 && !dnf) podiums += 1;
     const hasFastestLap = playerSession
       ? badgesFor(session).fl
-      : String(session.race_story?.fastest_lap?.name || "").toUpperCase() === name;
+      : matchesProfileName(session.race_story?.fastest_lap?.name);
     if (hasFastestLap) {
       fastestLaps += 1;
     }
@@ -619,9 +622,9 @@ function calculateDriverSeasonProfile(
 
   const qualifyingByTrack = new Map<string, Array<{ session: Session; position: number }>>();
   for (const session of seasonSessions.filter(isGpQuali)) {
-    const playerSession = playerNameOf(session) === name;
+    const playerSession = matchesProfileName(playerNameOf(session));
     const result = classificationOf(session).find(
-      (entry: any) => String(entry?.name || "").toUpperCase() === name,
+      (entry: any) => matchesProfileName(entry?.name),
     );
     if (!result && !playerSession) continue;
     const position =
@@ -692,20 +695,21 @@ function calculateDriverSeasonProfile(
 
 export function seasonDriverProfiles(sessions: Session[], season: number): DriverSeasonProfile[] {
   const seasonSessions = sessions.filter((session) => Number(session.season) === season);
+  const aliases = titleRaceAliases(seasonSessions);
   const names = new Set(computeStandings(seasonSessions).map((driver) => driver.name));
   for (const session of seasonSessions) {
     if (!isRaceResultSession(session) && !isGpQuali(session)) continue;
     const playerName = playerNameOf(session);
-    if (playerName) names.add(playerName);
+    if (playerName) names.add(canonicalTitleRaceName(playerName, aliases));
     for (const result of classificationOf(session)) {
       const name = String(result?.name || "")
         .trim()
         .toUpperCase();
-      if (name) names.add(name);
+      if (name) names.add(canonicalTitleRaceName(name, aliases));
     }
   }
   return [...names]
-    .map((name) => calculateDriverSeasonProfile(seasonSessions, season, name))
+    .map((name) => calculateDriverSeasonProfile(seasonSessions, season, name, aliases))
     .sort(
       (a, b) =>
         (a.stats.championshipPos ?? Number.MAX_SAFE_INTEGER) -
@@ -718,9 +722,10 @@ export function seasonDriverProfiles(sessions: Session[], season: number): Drive
 export function seasonSummary(sessions: Session[], season: number): SeasonSummary {
   const seasonSessions = sessions.filter((session) => Number(session.season) === season);
   const playerName = seasonPlayerName(seasonSessions);
+  const aliases = titleRaceAliases(seasonSessions);
   return playerName
-    ? calculateDriverSeasonProfile(seasonSessions, season, playerName).stats
-    : calculateDriverSeasonProfile(seasonSessions, season, "").stats;
+    ? calculateDriverSeasonProfile(seasonSessions, season, canonicalTitleRaceName(playerName, aliases), aliases).stats
+    : calculateDriverSeasonProfile(seasonSessions, season, "", aliases).stats;
 }
 
 export function allTimeDriverProfiles(

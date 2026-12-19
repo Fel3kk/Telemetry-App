@@ -62,6 +62,23 @@ function standingsDriverName(name, season = currentSeason) {
   return matchingDriverName(key, fullNames) || key;
 }
 
+function isRaceResultSession(session) {
+  const category = String(session.category || "").toLowerCase();
+  const type = String(session.session_type || "").toLowerCase();
+  if (/quali|shootout|practice|time.?trial|^p[123]$|^q[123]$|^fp[123]$/.test(type)) {
+    return false;
+  }
+  if (
+    category.includes("quali") ||
+    category.includes("shootout") ||
+    category === "practice" ||
+    category === "time trial"
+  ) {
+    return false;
+  }
+  return category === "race" || category === "sprint" || type.includes("race") || type.includes("sprint");
+}
+
 // Team lookup that tolerates casing differences between the
 // telemetry driver names (UPPERCASE) and manually saved keys.
 function teamForDriver(teams, name, season = currentSeason, sessionTeam = "") {
@@ -2190,7 +2207,7 @@ async function saveSessions(sessions) {
 // Compute Win / Pole / Fastest-lap / Grand-slam flags for a saved session
 function getSessionBadges(session) {
   const cat = (session.category || "").toLowerCase();
-  const isRaceLike = cat === "race" || cat === "sprint";
+  const isRaceLike = isRaceResultSession(session);
   if (!isRaceLike) return { win: false, pole: false, fl: false, grandSlam: false };
   const finish = Number(session.finishing_position ?? session.finishing_pos);
   const start = Number(session.starting_position ?? session.starting_pos);
@@ -5206,6 +5223,7 @@ function renderStandingsTable() {
     .filter(
       (s) =>
         s.season === currentSeason &&
+        isRaceResultSession(s) &&
         ((s.category || "").toLowerCase() === "race" ||
           (s.category || "").toLowerCase() === "sprint"),
     )
@@ -5384,6 +5402,7 @@ function computeSeasonStandings(season) {
     .filter(
       (s) =>
         s.season === season &&
+        isRaceResultSession(s) &&
         ((s.category || "").toLowerCase() === "race" ||
           (s.category || "").toLowerCase() === "sprint"),
     );
@@ -5481,7 +5500,7 @@ function driverProfileStats(name, season) {
     (session) => season === "all" || Number(session.season) === Number(season),
   );
   const scoringSessions = sessions.filter((session) =>
-    ["race", "sprint"].includes(String(session.category || "").toLowerCase()),
+    isRaceResultSession(session),
   );
   const seenSessions = new Set();
   let totalPoints = 0;
@@ -5805,8 +5824,8 @@ function isSeasonTitleClinched(season, standings, gpMaxPoints = 25, sprintMaxPoi
   seasonSessions.forEach((session) => {
     const slug = normalizeTrackName(session.track_name);
     const category = String(session.category || "").toLowerCase();
-    if (category === "race") raced.add(slug);
-    if (category === "sprint") sprinted.add(slug);
+    if (isRaceResultSession(session) && category === "race") raced.add(slug);
+    if (isRaceResultSession(session) && category === "sprint") sprinted.add(slug);
   });
 
   const remaining = [...calendar].filter((slug) => !raced.has(slug) && !excluded.has(slug));
@@ -7867,6 +7886,7 @@ function progressBuildSeries() {
     .filter(
       (s) =>
         s.season === currentSeason &&
+        isRaceResultSession(s) &&
         ["race", "sprint"].includes((s.category || "").toLowerCase()),
     )
     .sort(sortSessionsByCalendar);
