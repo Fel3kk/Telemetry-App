@@ -5,13 +5,17 @@ import { buildDebriefFacts } from "./race-debrief";
 
 describe("saved debrief sessions", () => {
   it("queries stored position columns and preserves the player's P7 to P10 result", async () => {
-    let requested: URL | undefined;
+    const requests: URL[] = [];
     const client = createClient("https://sessions.example", "public-test-key", {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: async (input) => {
-          requested = new URL(String(input));
+          const requested = new URL(String(input));
+          requests.push(requested);
           const columns = requested.searchParams.get("select")?.split(",") ?? [];
+          if (requested.searchParams.get("select") === "id,track_name") {
+            return Response.json([{ id: "race-1", track_name: "Abu Dhabi" }]);
+          }
           const correct =
             columns.includes("starting_position:starting_pos") &&
             columns.includes("finishing_position:finishing_pos") &&
@@ -42,8 +46,10 @@ describe("saved debrief sessions", () => {
       track: "abu_dhabi",
       cat: "Race",
     });
-    expect(requested?.searchParams.get("season")).toBe("eq.2");
-    expect(requested?.searchParams.get("career_slot")).toBe("eq.driver-1");
+    expect(requests[0]?.searchParams.get("select")).toBe("id,track_name");
+    expect(requests[0]?.searchParams.get("season")).toBe("eq.2");
+    expect(requests[0]?.searchParams.get("career_slot")).toBe("eq.driver-1");
+    expect(requests[1]?.searchParams.get("track_name")).toContain("Abu Dhabi");
     expect(rows).toHaveLength(1);
     expect(rows[0].starting_position).toBe(7);
     expect(rows[0].finishing_position).toBe(10);

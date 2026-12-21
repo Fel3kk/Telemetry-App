@@ -1141,6 +1141,14 @@ function escUp(v) {
 
 function renderUploadStatus(state) {
   const el = uploadStatusEl();
+  window.parent.postMessage({
+    type: "f1-upload-progress",
+    progress: state ? {
+      phase: state.phase,
+      title: state.title,
+      files: state.files.map((file) => ({ name: file.name, status: file.status, msg: file.msg || "" })),
+    } : null,
+  }, "*");
   if (!state) { el.innerHTML = ""; el.style.display = "none"; return; }
   el.style.display = "block";
   const done = state.files.filter((f) => f.status !== "pending" && f.status !== "working").length;
@@ -2238,12 +2246,10 @@ async function saveSessions(sessions) {
     throw new Error("Database connection is still loading. Please try again in a moment.");
   }
 
-  // Attach the signed-in user so RLS accepts the insert.
-  let uid = null;
-  try {
-    const { data } = await db.auth.getUser();
-    uid = data?.user?.id || null;
-  } catch (e) { /* ignore */ }
+  // Confirm the session before invoking the owner-scoped save function.
+  const { data, error: authError } = await db.auth.getUser();
+  if (authError) throw authError;
+  const uid = data?.user?.id || null;
   if (!uid) {
     throw new Error("You must be signed in to save sessions.");
   }
@@ -2267,29 +2273,9 @@ async function saveSessions(sessions) {
     career_slot: getCareerSlot(),
   }));
 
-  // Overwrite: delete any existing row matching driver+track+season+category (+ session_type for Practice/Quali) then insert
-  for (const row of dataToInsert) {
-    try {
-      const match = {
-        driver_name: row.driver_name,
-        track_name: row.track_name,
-        season: row.season,
-        category: row.category,
-      };
-      if (row.career_slot) match.career_slot = row.career_slot;
-      // For sessions with distinct session_type (P1/P2/P3, Q1/Q2/Q3), scope
-      // the overwrite so uploading FP2 doesn't wipe FP1 for the same weekend.
-      if (row.session_type) match.session_type = row.session_type;
-      await db.from("telemetry_sessions").delete().match(match);
-    } catch (err) {
-      console.warn("Pre-delete for overwrite failed (continuing):", err);
-    }
-  }
-
-  const { error } = await db
-    .from("telemetry_sessions")
-    .insert(dataToInsert);
-
+  const { error } = await db.rpc("save_telemetry_sessions", {
+    p_sessions: dataToInsert,
+  });
   if (error) throw error;
   await loadSavedSessions();
   try {
@@ -6980,39 +6966,52 @@ async function renameTrackStrategy(id, current) {
   renderStintStrip();
 }
 
+function ensureStintStrategyToolbar(el) {
+  let toolbar = el.nextElementSibling;
+  if (!toolbar?.classList.contains("strategy-toolbar")) {
+    toolbar = document.createElement("div");
+    toolbar.id = "stintStrategyToolbar";
+    toolbar.className = "strategy-toolbar";
+    toolbar.innerHTML = `
+      <div class="strategy-actions">
+        <button type="button" class="strategy-add-btn" data-analyzer-click="saveCurrentStintsAsStrategy()">
+          <span aria-hidden="true">+</span> Add as tyre strategy
+        </button>
+      </div>
+      <div class="strategy-list" id="strategyList"></div>`;
+    el.insertAdjacentElement("afterend", toolbar);
+  }
+  return toolbar;
+}
+
 function renderStintStrip() {
   const el = document.getElementById("stintStrip");
   if (!el) return;
+  const toolbar = ensureStintStrategyToolbar(el);
+  const addButton = toolbar.querySelector(".strategy-add-btn");
+  const list = toolbar.querySelector("#strategyList");
   const stints = currentData?.stints || [];
   if (!stints.length) {
     el.innerHTML = `<div class="race-story-empty">No stint data available.</div>`;
-    return;
+    if (addButton) addButton.disabled = true;
+  } else {
+    if (addButton) addButton.disabled = false;
+    const totalLaps = stints[stints.length - 1]["end-lap"] || 1;
+    el.innerHTML = stints
+      .map((s, i) => {
+        const compound =
+          s["tyre-set-data"]?.["visual-tyre-compound"] || "Medium";
+        const len = (s["end-lap"] - s["start-lap"] + 1) / totalLaps * 100;
+        const color = COMPOUND_FILL[compound] || "#888";
+        return `<div class="stint-block" style="flex-basis:${len}%;background:${color};color:${compound === "Hard" || compound === "Medium" ? "#111" : "#fff"}" title="Stint ${i + 1}: ${compound} (L${s["start-lap"]}–L${s["end-lap"]})">
+          <span class="stint-compound">${compound}</span>
+          <span class="stint-laps">L${s["start-lap"]}–L${s["end-lap"]}</span>
+        </div>`;
+      })
+      .join("");
   }
-  const totalLaps = stints[stints.length - 1]["end-lap"] || 1;
-  const strip = stints
-    .map((s, i) => {
-      const compound =
-        s["tyre-set-data"]?.["visual-tyre-compound"] || "Medium";
-      const len = (s["end-lap"] - s["start-lap"] + 1) / totalLaps * 100;
-      const color = COMPOUND_FILL[compound] || "#888";
-      return `<div class="stint-block" style="flex-basis:${len}%;background:${color};color:${compound === "Hard" || compound === "Medium" ? "#111" : "#fff"}" title="Stint ${i + 1}: ${compound} (L${s["start-lap"]}–L${s["end-lap"]})">
-        <span class="stint-compound">${compound}</span>
-        <span class="stint-laps">L${s["start-lap"]}–L${s["end-lap"]}</span>
-      </div>`;
-    })
-    .join("");
-
-  el.innerHTML =
-    `<div class="stint-summary-toolbar">
-       <div class="stint-strip-row">${strip}</div>
-       <div class="strategy-actions">
-         <button type="button" class="strategy-add-btn" data-analyzer-click="saveCurrentStintsAsStrategy()"><span aria-hidden="true">+</span> Add as tyre strategy</button>
-       </div>
-     </div>
-     <div class="strategy-list" id="strategyList"></div>`;
 
   loadTrackStrategies().then((rows) => {
-    const list = document.getElementById("strategyList");
     if (!list) return;
     if (!rows.length) {
       list.innerHTML = "";

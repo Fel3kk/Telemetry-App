@@ -3221,42 +3221,141 @@ body.embed-upload .download-btn.small:hover {
 }
 
 /* ---- Tyre strategies (Race Story) ---- */
-.stint-strip-row { display: flex; width: 100%; }
-.strategy-actions { margin-top: 10px; }
+.strategy-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.strategy-actions { display: flex; }
 .strategy-add-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
   flex-shrink: 0;
-  background: rgba(239, 51, 64, 0.12);
-  border: 1px solid rgba(239, 51, 64, 0.5);
-  color: #fff;
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 700;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ddd;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
   transition: 0.15s;
 }
-.strategy-add-btn:hover { background: rgba(239, 51, 64, 0.28); box-shadow: 0 0 12px rgba(239,51,64,0.3); }
-.strategy-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.strategy-add-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.strategy-add-btn span { font-size: 15px; line-height: 0.8; }
+.strategy-add-btn:disabled { cursor: not-allowed; opacity: 0.45; }
+.strategy-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .strategy-row {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap;
   background: rgba(255,255,255,0.03);
   border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 6px; padding: 6px 8px;
+  border-radius: 999px; padding: 4px 7px;
 }
 .strategy-segs { display: flex; gap: 4px; flex-wrap: wrap; }
 .strategy-seg { font-size: 11px; font-weight: 800; border-radius: 4px; padding: 2px 6px; }
-.strategy-name { font-size: 12px; color: rgba(255,255,255,0.75); font-weight: 600; margin-left: auto; }
+.strategy-name { font-size: 11px; color: rgba(255,255,255,0.75); font-weight: 600; }
 .strategy-mini {
   background: transparent; border: 1px solid rgba(255,255,255,0.12);
   color: rgba(255,255,255,0.7); border-radius: 5px; cursor: pointer;
   font-size: 12px; padding: 2px 7px;
 }
 .strategy-mini:hover { border-color: rgba(239,51,64,0.6); color: #fff; }
+
+.driver-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.driver-profile-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 166px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  overflow: hidden;
+  padding: 13px;
+  border: 1px solid color-mix(in srgb, var(--team-color) 45%, rgba(255,255,255,.12));
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--team-color) 23%, transparent), transparent 58%),
+    linear-gradient(145deg, color-mix(in srgb, var(--team-color) 12%, #202024), #111114);
+  color: #f5f5f5;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.driver-profile-tile::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, var(--team-color), color-mix(in srgb, var(--team-color) 38%, white));
+  content: "";
+}
+.driver-profile-tile:hover,
+.driver-profile-tile:focus-visible {
+  z-index: 1;
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--team-color) 72%, white);
+  box-shadow: 0 10px 24px rgba(0,0,0,.32), 0 0 20px color-mix(in srgb, var(--team-color) 26%, transparent);
+  outline: none;
+}
+.driver-profile-tile__top { display: flex; align-items: center; justify-content: space-between; }
+.driver-profile-tile__rank,
+.driver-profile-tile__initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--team-color) 45%, rgba(255,255,255,.12));
+  background: rgba(0,0,0,.24);
+  color: #fff;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  font-weight: 800;
+}
+.driver-profile-tile__rank { min-width: 30px; height: 24px; border-radius: 6px; color: var(--team-color); }
+.driver-profile-tile__initials { width: 28px; height: 28px; border-radius: 50%; }
+.driver-profile-tile__name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.driver-profile-tile__team {
+  overflow: hidden;
+  color: #aaa;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.driver-profile-tile__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: auto; }
+.driver-profile-tile__stats > span {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 6px;
+  background: rgba(0,0,0,.2);
+}
+.driver-profile-tile__stats b { overflow: hidden; color: #fff; font-family: "JetBrains Mono", monospace; font-size: 12px; text-overflow: ellipsis; }
+.driver-profile-tile__stats small { color: #92929b; font-size: 8px; font-weight: 800; letter-spacing: .07em; }
 
 
 /* ============================================================
@@ -3355,20 +3454,11 @@ body.embed-upload .download-btn.small:hover {
   #compareDriverSelect { width: 100%; min-width: 0; }
   #compareSummary { overflow-wrap: anywhere; }
 
-  .stint-strip-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    min-width: 0;
-  }
   .strategy-add-btn {
-    width: 100%;
     justify-content: center;
-    padding: 8px 10px;
+    padding: 6px 9px;
     font-size: 11px;
   }
-  .strategy-row { align-items: stretch; }
-  .strategy-name { width: 100%; margin-left: 0; }
   .strategy-segs { min-width: 0; }
 
   .fuel-calc-container { padding: 10px; }

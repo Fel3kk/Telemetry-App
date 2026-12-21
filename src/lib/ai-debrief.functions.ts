@@ -35,6 +35,7 @@ For tyre strategy, use each stint's lap range, compound, clean_laps, clean_media
 Use position_gained and position_history to describe race progress when supplied. Separate observed facts from interpretation, and never attribute position or pace changes to a cause not recorded in the data.
 The consistency score is the same robust, stint-separated rating shown on the graphs tab. When it is available, quote the supplied score exactly to one decimal place and never calculate or invent a different rating. Use the graphs-tab bands: 92+ elite, 82+ good, 68+ mid, and below 68 low. Do not discuss consistency when its score is null.
 For follow-up questions, answer directly first, cite the most relevant lap, driver or value with units and explain gap direction when relevant. Separate observed facts from interpretation; when the session data cannot answer, say what is unavailable instead of guessing.
+When a specific telemetry reference supports a statement, include a compact bracketed citation such as [L14 · PIT], [STINT 2], [+0.320s S2], or [TYRE 34%]. Only cite values and laps present in the supplied session facts; never invent citations.
 Base the grade on the session result and evidence available. State when a comparison is unavailable; do not fill gaps with assumptions or generic advice.`;
 
 const DEBRIEF_SCHEMA = {
@@ -42,7 +43,11 @@ const DEBRIEF_SCHEMA = {
   properties: {
     grade: { type: "STRING", description: "Overall driver grade, A+ to F" },
     headline: { type: "STRING", description: "One-line verdict, max 12 words" },
-    radio: { type: "STRING", description: "Short team-radio style message to the driver" },
+    radio: {
+      type: "STRING",
+      description:
+        "Short team-radio style message to the driver; include supported bracketed telemetry citations",
+    },
     summary: { type: "STRING" },
     consistency: {
       type: "STRING",

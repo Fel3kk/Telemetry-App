@@ -232,6 +232,14 @@
                 <div class="chart-container full-width auto-height">
                   <div class="chart-title">🛞 Tyre Stint Strategy</div>
                   <div id="stintStrip" class="stint-strip"></div>
+                  <div id="stintStrategyToolbar" class="strategy-toolbar">
+                    <div class="strategy-actions">
+                      <button type="button" class="strategy-add-btn" onclick="saveCurrentStintsAsStrategy()">
+                        <span aria-hidden="true">+</span> Add as tyre strategy
+                      </button>
+                    </div>
+                    <div class="strategy-list" id="strategyList"></div>
+                  </div>
                 </div>
                 <div class="chart-container full-width auto-height">
                   <div class="chart-title">🔧 Damage Progression</div>

@@ -8,6 +8,8 @@ import { SeasonStats } from "@/components/f1/SeasonStats";
 import { AllTimeRecordsPage } from "@/components/f1/AllTimeRecordsPage";
 import { TelemetryComparison } from "@/components/f1/TelemetryComparison";
 import { RaceEngineering } from "@/components/f1/RaceEngineering";
+import { NativeGraphsPage } from "@/components/f1/NativeGraphsPage";
+import { NativeWeekendViews } from "@/components/f1/NativeWeekendViews";
 import { AnalyzerView } from "@/components/f1/AnalyzerView";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
@@ -106,6 +108,18 @@ function ViewPage() {
           <TelemetryComparison season={Number(season)} track={track} cat={cat} />
         ) : view === "race-engineering" ? (
           <RaceEngineering season={Number(season)} track={track} />
+        ) : view === "graphs" ? (
+          <NativeGraphsPage season={Number(season)} track={track} cat={cat} />
+        ) : [
+            "standings",
+            "progress",
+            "quali-results",
+            "grid",
+            "race-story",
+            "data",
+            "practice",
+          ].includes(view) ? (
+          <NativeWeekendViews season={Number(season)} track={track} view={view} cat={cat} />
         ) : (
           <AnalyzerView season={Number(season)} track={track} view={view} cat={cat} />
         )}

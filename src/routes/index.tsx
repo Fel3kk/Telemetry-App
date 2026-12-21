@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Share2, Timer, Trophy, Upload } from "lucide-react";
 import {
   fetchSessions,
-  loadCachedSessions,
-  cacheIsFresh,
+  fetchDashboardSessions,
+  loadCachedDashboardSessions,
+  dashboardCacheIsFresh,
   getSavedSeason,
   setSavedSeason,
   groupByTrack,
@@ -20,7 +21,7 @@ import {
   type Session,
 } from "@/lib/f1-shell";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
-import { AnalyzerView } from "@/components/f1/AnalyzerView";
+import { NativeTelemetryUpload } from "@/components/f1/NativeTelemetryUpload";
 import { shareSeasonStats } from "@/lib/share-stats";
 import { seasonSummary } from "@/lib/f1-stats";
 import {
@@ -58,7 +59,7 @@ const ACTION_CLS =
 
 function MainPage() {
   const [season, setSeason] = useState<number>(1);
-  const cached = typeof window !== "undefined" ? loadCachedSessions() : null;
+  const cached = typeof window !== "undefined" ? loadCachedDashboardSessions() : null;
   const [sessions, setSessions] = useState<Session[]>(cached ?? []);
   const [loading, setLoading] = useState(!cached);
   const [err, setErr] = useState<string | null>(null);
@@ -68,8 +69,8 @@ function MainPage() {
     let cancelled = false;
     // Fresh cache (<15s old, e.g. just came from a subpage): paint instantly,
     // skip the network round-trip entirely.
-    if (!cacheIsFresh() || sessions.length === 0) {
-      fetchSessions()
+    if (!dashboardCacheIsFresh() || sessions.length === 0) {
+      fetchDashboardSessions()
         .then((rows) => {
           if (!cancelled) setSessions(rows);
         })
@@ -90,7 +91,7 @@ function MainPage() {
     if (reason === "upload") {
       setUploadOpen(false);
       setErr(null);
-      fetchSessions()
+      fetchDashboardSessions()
         .then(setSessions)
         .catch((error) => setErr(String(error)));
     }
@@ -193,7 +194,7 @@ function MainPage() {
                 <Upload size={14} aria-hidden="true" />
                 <span className="truncate">Upload</span>
               </button>
-              <ShareButton season={season} sessions={seasonSessions} />
+              <ShareButton season={season} />
             </div>
           </div>
         </section>
@@ -244,15 +245,11 @@ function MainPage() {
           <DialogHeader>
             <DialogTitle>Upload telemetry</DialogTitle>
             <DialogDescription>
-              Choose one or more original telemetry JSON files for Season {season}. The dashboard
-              refreshes after they save.
+              Drop or choose multiple JSON, TXT, or JSONL telemetry exports for Season {season}.
+              Each file must be 25 MB or smaller.
             </DialogDescription>
           </DialogHeader>
-          <AnalyzerView
-            season={season}
-            view="upload"
-            onSessionsUpdated={onUploadSessionsUpdated}
-          />
+          <NativeTelemetryUpload season={season} onSessionsUpdated={onUploadSessionsUpdated} />
         </DialogContent>
       </Dialog>
     </>
@@ -268,14 +265,15 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "name", label: "Track A–Z" },
 ];
 
-function ShareButton({ season, sessions }: { season: number; sessions: Session[] }) {
+function ShareButton({ season }: { season: number }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const onShare = async () => {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await shareSeasonStats(seasonSummary(sessions, season));
+      const detailedSessions = await fetchSessions(season);
+      const res = await shareSeasonStats(seasonSummary(detailedSessions, season));
       setMsg(res === "shared" ? "Shared ✓" : "Image saved ✓");
     } catch {
       setMsg("Could not create the image");

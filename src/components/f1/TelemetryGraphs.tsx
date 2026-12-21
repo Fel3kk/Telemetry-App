@@ -3,7 +3,7 @@ import type { ChartConfiguration, Plugin } from "chart.js";
 import { NativeChartCard } from "./NativeChartCard";
 import { averageBounds, pitLinesPlugin, secondsToTime, telemetryStatusPlugin, timeToSeconds } from "@/lib/native-chart-utils";
 
-const COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"];
+const COLORS = ["#4ea0ff", "#ffc847", "#c084fc"];
 const MAX_RIVALS = 3;
 
 function numeric(value: unknown) { const n = Number(value); return Number.isFinite(n) ? n : null; }
@@ -64,7 +64,7 @@ export function TelemetryGraphs({ session }: { session: any }) {
   ], true, { ...averageBounds([...lapValues, ...comparisonLapValues], .25, .5), ticks: { maxTicksLimit: 6, stepSize: .1, callback: (value: unknown) => secondsToTime(value) } }), [session.id, selected]);
 
   const pace = session.race_story?.pace_delta ?? [];
-  const paceChart = useMemo((): ChartConfiguration => ({ type: "bar", data: { labels: pace.map((p: any) => p.lap), datasets: [{ label: "Δ vs field median (s)", data: pace.map((p: any) => Number(p.delta_ms) / 1000), backgroundColor: pace.map((p: any) => Number(p.delta_ms) < 0 ? "rgba(46,204,113,.85)" : "rgba(225,6,0,.85)"), borderWidth: 0 }] }, options: { ...baseOptions(), plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => `${c.parsed.y > 0 ? "+" : ""}${c.parsed.y.toFixed(3)} s vs median` } } }, scales: { x: { title: { display: true, text: "Lap" } }, y: { title: { display: true, text: "Δ seconds (− = faster)" }, grid: { color: (ctx: any) => ctx.tick.value === 0 ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.16)" } } } } as any }), [session.id]);
+  const paceChart = useMemo((): ChartConfiguration => ({ type: "bar", data: { labels: pace.map((p: any) => p.lap), datasets: [{ label: "Δ vs field median (s)", data: pace.map((p: any) => Number(p.delta_ms) / 1000), backgroundColor: pace.map((p: any) => Number(p.delta_ms) < 0 ? "rgba(61,220,132,.85)" : "rgba(255,45,45,.85)"), borderWidth: 0 }] }, options: { ...baseOptions(), plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => `${c.parsed.y > 0 ? "+" : ""}${c.parsed.y.toFixed(3)} s vs median` } } }, scales: { x: { title: { display: true, text: "Lap" } }, y: { title: { display: true, text: "Δ seconds (− = faster)" }, grid: { color: (ctx: any) => ctx.tick.value === 0 ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.16)" } } } } as any }), [session.id]);
 
   const fuelValues = [...laps.map((lap) => numeric(lap.fuel_kg)), ...drivers.flatMap((driver: any) => driver.lap_history.map((lap: any) => numeric(lap.fuel_kg)))];
   const fuelChart = useMemo(() => config("line", [

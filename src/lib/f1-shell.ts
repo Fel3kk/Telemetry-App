@@ -35,11 +35,17 @@ export function setSavedSeason(n: number) {
 }
 
 const CACHE_KEY = "f1.sessions.cache.v1";
+const DASHBOARD_CACHE_KEY = "f1.dashboard.sessions.cache.v1";
 const CACHE_TTL_MS = 15 * 1000;
 
 export function clearSessionsCache() {
   if (typeof window === "undefined") return;
-  try { window.localStorage.removeItem(CACHE_KEY); } catch {}
+  try {
+    window.localStorage.removeItem(CACHE_KEY);
+    window.localStorage.removeItem(DASHBOARD_CACHE_KEY);
+  } catch (error) {
+    console.warn("Unable to clear the cached session lists.", error);
+  }
 }
 
 export function loadCachedSessions(): Session[] | null {
@@ -51,11 +57,17 @@ export function loadCachedSessions(): Session[] | null {
     if (!Array.isArray(rows)) return null;
     if (Date.now() - Number(t) > CACHE_TTL_MS * 24) return null; // hard TTL 2h
     return rows as Session[];
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 function saveCachedSessions(rows: Session[]) {
   if (typeof window === "undefined") return;
-  try { window.localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), rows })); } catch {}
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), rows }));
+  } catch (error) {
+    console.warn("Unable to cache telemetry sessions.", error);
+  }
 }
 export function cacheIsFresh(): boolean {
   if (typeof window === "undefined") return false;
@@ -64,7 +76,43 @@ export function cacheIsFresh(): boolean {
     if (!raw) return false;
     const { t } = JSON.parse(raw);
     return Date.now() - Number(t) < CACHE_TTL_MS;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
+}
+
+export function loadCachedDashboardSessions(): Session[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DASHBOARD_CACHE_KEY);
+    if (!raw) return null;
+    const { t, rows } = JSON.parse(raw);
+    if (!Array.isArray(rows) || Date.now() - Number(t) > CACHE_TTL_MS * 24) return null;
+    return rows as Session[];
+  } catch {
+    return null;
+  }
+}
+
+export function dashboardCacheIsFresh(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(DASHBOARD_CACHE_KEY);
+    if (!raw) return false;
+    const { t } = JSON.parse(raw);
+    return Date.now() - Number(t) < CACHE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+function saveCachedDashboardSessions(rows: Session[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify({ t: Date.now(), rows }));
+  } catch (error) {
+    console.warn("Unable to cache dashboard sessions.", error);
+  }
 }
 
 export async function currentAccessToken(): Promise<string | null> {
@@ -74,14 +122,19 @@ export async function currentAccessToken(): Promise<string | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.access_token ?? parsed?.currentSession?.access_token ?? null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchSessions(season?: number): Promise<Session[]> {
   const { getActiveCareer } = await import("./career");
   const career = getActiveCareer();
   const url = new URL(`${SUPABASE_URL}/rest/v1/telemetry_sessions`);
-  url.searchParams.set("select", "id,season,driver_name,track_name,category,session_type,finishing_pos,starting_pos,created_at,session_date,stints,race_story,career_slot");
+  url.searchParams.set(
+    "select",
+    "id,season,driver_name,track_name,category,session_type,finishing_pos,starting_pos,created_at,session_date,stints,race_story,career_slot",
+  );
   url.searchParams.set("order", "session_date.desc");
   if (season != null) url.searchParams.set("season", `eq.${season}`);
   if (career) url.searchParams.set("career_slot", `eq.${career}`);
@@ -96,6 +149,30 @@ export async function fetchSessions(season?: number): Promise<Session[]> {
   const rows = await res.json();
   const mapped = rows.map(mapTelemetrySession);
   if (season == null && token) saveCachedSessions(mapped);
+  return mapped;
+}
+
+export async function fetchDashboardSessions(): Promise<Session[]> {
+  const { getActiveCareer } = await import("./career");
+  const career = getActiveCareer();
+  const url = new URL(`${SUPABASE_URL}/rest/v1/telemetry_sessions`);
+  url.searchParams.set(
+    "select",
+    "id,season,career_slot,driver_name,track_name,category,session_type,starting_pos,finishing_pos,created_at,session_date",
+  );
+  url.searchParams.set("order", "session_date.desc");
+  if (career) url.searchParams.set("career_slot", `eq.${career}`);
+  const token = await currentAccessToken();
+  const res = await fetch(url.toString(), {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${token || SUPABASE_ANON_KEY}`,
+    },
+  });
+  if (!res.ok) throw new Error(`Failed to load dashboard sessions (${res.status})`);
+  const rows = await res.json();
+  const mapped = rows.map(mapTelemetrySession);
+  if (token) saveCachedDashboardSessions(mapped);
   return mapped;
 }
 
@@ -117,7 +194,6 @@ export async function fetchCareerCounts(): Promise<Record<string, number>> {
   }
   return out;
 }
-
 
 export function titleCaseTrack(name: string) {
   return (name || "")
@@ -146,53 +222,53 @@ function mapTelemetrySession(row: any): Session {
 }
 
 const TRACK_SLUG_ALIASES: Record<string, string> = {
-  "las_vegas": "vegas",
-  "lasvegas": "vegas",
-  "yas_marina": "abu_dhabi",
-  "abu": "abu_dhabi",
-  "mexico_city": "mexico",
-  "interlagos": "brazil",
-  "são_paulo": "brazil",
-  "sao_paulo": "brazil",
-  "qatar": "losail",
-  "austin": "texas",
-  "reverse_zandvoort": "zandvoort_reverse",
-  "zandvoort_reverse": "zandvoort_reverse",
-  "netherlands_reverse": "zandvoort_reverse",
-  "reverse_netherlands": "zandvoort_reverse",
-  "reverse_austria": "austria_reverse",
-  "austria_reverse": "austria_reverse",
-  "red_bull_ring_reverse": "austria_reverse",
-  "reverse_red_bull_ring": "austria_reverse",
-  "reverse_silverstone": "silverstone_reverse",
-  "silverstone_reverse": "silverstone_reverse",
-  "britain_reverse": "silverstone_reverse",
-  "reverse_britain": "silverstone_reverse",
-  "madring": "madrid",
+  las_vegas: "vegas",
+  lasvegas: "vegas",
+  yas_marina: "abu_dhabi",
+  abu: "abu_dhabi",
+  mexico_city: "mexico",
+  interlagos: "brazil",
+  são_paulo: "brazil",
+  sao_paulo: "brazil",
+  qatar: "losail",
+  austin: "texas",
+  reverse_zandvoort: "zandvoort_reverse",
+  zandvoort_reverse: "zandvoort_reverse",
+  netherlands_reverse: "zandvoort_reverse",
+  reverse_netherlands: "zandvoort_reverse",
+  reverse_austria: "austria_reverse",
+  austria_reverse: "austria_reverse",
+  red_bull_ring_reverse: "austria_reverse",
+  reverse_red_bull_ring: "austria_reverse",
+  reverse_silverstone: "silverstone_reverse",
+  silverstone_reverse: "silverstone_reverse",
+  britain_reverse: "silverstone_reverse",
+  reverse_britain: "silverstone_reverse",
+  madring: "madrid",
   // Modded / legacy circuits — their place in a season is decided by when
   // they were first driven, not by a fixed calendar.
-  "buddh": "india",
-  "buddh_international": "india",
-  "buddh_international_circuit": "india",
-  "hockenheimring": "hockenheim",
-  "germany": "hockenheim",
-  "istanbul_park": "istanbul",
-  "turkey": "istanbul",
-  "emilia_romagna": "imola",
-  "portugal": "portimao",
-  "algarve": "portimao",
-  "portimão": "portimao",
-  "nürburgring": "nurburgring",
-  "eifel": "nurburgring",
-  "malaysia": "sepang",
-  "russia": "sochi",
-  "france": "paul_ricard",
-  "le_castellet": "paul_ricard",
-  "tuscany": "mugello",
-  "korea": "yeongam",
-  "south_africa": "kyalami",
-  "valencia_street": "valencia",
-  "europe": "valencia",
+  buddh: "india",
+  buddh_international: "india",
+  buddh_international_circuit: "india",
+  hockenheimring: "hockenheim",
+  germany: "hockenheim",
+  istanbul_park: "istanbul",
+  turkey: "istanbul",
+  emilia_romagna: "imola",
+  portugal: "portimao",
+  algarve: "portimao",
+  portimão: "portimao",
+  nürburgring: "nurburgring",
+  eifel: "nurburgring",
+  malaysia: "sepang",
+  russia: "sochi",
+  france: "paul_ricard",
+  le_castellet: "paul_ricard",
+  tuscany: "mugello",
+  korea: "yeongam",
+  south_africa: "kyalami",
+  valencia_street: "valencia",
+  europe: "valencia",
 };
 export function trackSlug(name: string) {
   const base = (name || "")
@@ -245,25 +321,70 @@ export function trackMapFallbackUrl(name: string) {
   return `${BASE}track-maps/${trackSlug(name)}.png`;
 }
 const TRACK_FLAGS: Record<string, string> = {
-  melbourne: "🇦🇺", shanghai: "🇨🇳", suzuka: "🇯🇵", sakhir: "🇧🇭",
-  jeddah: "🇸🇦", miami: "🇺🇸", imola: "🇮🇹", monaco: "🇲🇨",
-  catalunya: "🇪🇸", montreal: "🇨🇦", austria: "🇦🇹", austria_reverse: "🇦🇹", silverstone: "🇬🇧",
+  melbourne: "🇦🇺",
+  shanghai: "🇨🇳",
+  suzuka: "🇯🇵",
+  sakhir: "🇧🇭",
+  jeddah: "🇸🇦",
+  miami: "🇺🇸",
+  imola: "🇮🇹",
+  monaco: "🇲🇨",
+  catalunya: "🇪🇸",
+  montreal: "🇨🇦",
+  austria: "🇦🇹",
+  austria_reverse: "🇦🇹",
+  silverstone: "🇬🇧",
   silverstone_reverse: "🇬🇧",
-  spa: "🇧🇪", hungaroring: "🇭🇺", zandvoort: "🇳🇱", zandvoort_reverse: "🇳🇱", monza: "🇮🇹",
-  madrid: "🇪🇸", baku: "🇦🇿", singapore: "🇸🇬", texas: "🇺🇸",
-  austin: "🇺🇸", mexico: "🇲🇽", mexico_city: "🇲🇽", interlagos: "🇧🇷",
-  brazil: "🇧🇷", las_vegas: "🇺🇸", lasvegas: "🇺🇸", "las vegas": "🇺🇸",
-  vegas: "🇺🇸", losail: "🇶🇦", qatar: "🇶🇦", abu_dhabi: "🇦🇪",
-  yas_marina: "🇦🇪", abu: "🇦🇪", "abu dhabi": "🇦🇪",
-  india: "🇮🇳", hockenheim: "🇩🇪", nurburgring: "🇩🇪", istanbul: "🇹🇷",
-  portimao: "🇵🇹", sepang: "🇲🇾", sochi: "🇷🇺", paul_ricard: "🇫🇷", mugello: "🇮🇹",
-  yeongam: "🇰🇷", kyalami: "🇿🇦", valencia: "🇪🇸", fuji: "🇯🇵",
+  spa: "🇧🇪",
+  hungaroring: "🇭🇺",
+  zandvoort: "🇳🇱",
+  zandvoort_reverse: "🇳🇱",
+  monza: "🇮🇹",
+  madrid: "🇪🇸",
+  baku: "🇦🇿",
+  singapore: "🇸🇬",
+  texas: "🇺🇸",
+  austin: "🇺🇸",
+  mexico: "🇲🇽",
+  mexico_city: "🇲🇽",
+  interlagos: "🇧🇷",
+  brazil: "🇧🇷",
+  las_vegas: "🇺🇸",
+  lasvegas: "🇺🇸",
+  "las vegas": "🇺🇸",
+  vegas: "🇺🇸",
+  losail: "🇶🇦",
+  qatar: "🇶🇦",
+  abu_dhabi: "🇦🇪",
+  yas_marina: "🇦🇪",
+  abu: "🇦🇪",
+  "abu dhabi": "🇦🇪",
+  india: "🇮🇳",
+  hockenheim: "🇩🇪",
+  nurburgring: "🇩🇪",
+  istanbul: "🇹🇷",
+  portimao: "🇵🇹",
+  sepang: "🇲🇾",
+  sochi: "🇷🇺",
+  paul_ricard: "🇫🇷",
+  mugello: "🇮🇹",
+  yeongam: "🇰🇷",
+  kyalami: "🇿🇦",
+  valencia: "🇪🇸",
+  fuji: "🇯🇵",
 };
 export function trackFlag(name: string) {
   return TRACK_FLAGS[trackSlug(name)] || "🏁";
 }
 
-export type SessionBadges = { win?: boolean; pole?: boolean; fl?: boolean; podium?: boolean; gs?: boolean; dnf?: boolean };
+export type SessionBadges = {
+  win?: boolean;
+  pole?: boolean;
+  fl?: boolean;
+  podium?: boolean;
+  gs?: boolean;
+  dnf?: boolean;
+};
 
 // True only for sessions whose finishing position is an actual race result.
 // The uploader guesses `category` from the filename, so a Sprint Qualifying
@@ -273,7 +394,12 @@ export function isRaceResultSession(s: Session): "Race" | "Sprint" | null {
   const cat = (s.category || "").toLowerCase();
   const st = (s.session_type || "").toLowerCase();
   if (/quali|shootout|practice|time.?trial|^p[123]$|^q[123]$|^fp[123]$/.test(st)) return null;
-  if (cat.includes("quali") || cat.includes("shootout") || cat === "practice" || cat === "time trial")
+  if (
+    cat.includes("quali") ||
+    cat.includes("shootout") ||
+    cat === "practice" ||
+    cat === "time trial"
+  )
     return null;
   const isSprint = cat === "sprint" || st.includes("sprint");
   if (cat === "race" || st.includes("race")) return isSprint ? "Sprint" : "Race";
@@ -296,7 +422,7 @@ export function badgesFor(s: Session): SessionBadges {
   const status = String(playerResult?.status || "").toUpperCase();
   const dnf = Boolean(
     playerResult &&
-      (playerResult.is_dnf === true || (status.length > 0 && !/FINISHED|ACTIVE/.test(status))),
+    (playerResult.is_dnf === true || (status.length > 0 && !/FINISHED|ACTIVE/.test(status))),
   );
   const classifiedFinish = Number(playerResult?.position || finish);
   const gridEntry = Array.isArray(s.race_story?.starting_grid)
@@ -348,7 +474,6 @@ export function seasonStats(sessions: Session[]) {
   };
 }
 
-
 // Group by track + category. Practice sessions fold into the Race weekend
 // (and are also mirrored into any Sprint bucket for that track).
 export function groupByTrack(sessions: Session[]) {
@@ -368,8 +493,10 @@ export function groupByTrack(sessions: Session[]) {
       cat === "Sprint" || cat === "Sprint Qualifying" || cat === "Sprint Shootout"
         ? ["Sprint"]
         : cat === "Practice"
-        ? tracksWithSprint.has(track) ? ["Race", "Sprint"] : ["Race"]
-        : ["Race"];
+          ? tracksWithSprint.has(track)
+            ? ["Race", "Sprint"]
+            : ["Race"]
+          : ["Race"];
     for (const bucket of buckets) {
       const key = `${track}::${bucket}`;
       const entry = map.get(key) ?? { track: s.track_name, category: bucket, sessions: [] };

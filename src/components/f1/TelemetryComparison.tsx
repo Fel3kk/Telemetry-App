@@ -386,19 +386,52 @@ function ComparisonPanel({
                             }
                           />
                           <Tooltip
+                            itemStyle={{ color: "#ffffff" }}
+                            labelStyle={{ color: "#ffffff", fontWeight: 700 }}
                             contentStyle={{
                               background: "var(--popover)",
                               borderColor: "var(--border)",
-                              color: "var(--foreground)",
+                              color: "#ffffff",
                             }}
-                            labelFormatter={(value) => comparisonLapLabel(value, rows)}
-                            formatter={(value) => [
-                              formatComparisonDelta(
-                                typeof value === "number" ? value : null,
-                                "lap_time",
-                              ),
-                              "You − rival",
-                            ]}
+                            content={({ active, payload, label }) => {
+                              const value = payload?.[0]?.value;
+                              const delta = typeof value === "number" ? value : Number(value);
+                              if (!active || !Number.isFinite(delta)) return null;
+                              const faster = delta < 0;
+                              const slower = delta > 0;
+                              const badgeColor = faster
+                                ? "#3ddc84"
+                                : slower
+                                  ? "#ff2d2d"
+                                  : "#ffffff";
+                              const badgeLabel = faster
+                                ? "YOU FASTER"
+                                : slower
+                                  ? "RIVAL FASTER"
+                                  : "EVEN";
+                              return (
+                                <div
+                                  className="rounded-lg border border-white/15 bg-[#09090b] px-3 py-2 shadow-xl"
+                                  style={{ color: "#ffffff" }}
+                                >
+                                  <p className="text-xs font-bold text-white">Lap {label}</p>
+                                  <p className="mt-1 text-[10px] text-white/70">You − rival</p>
+                                  <p className="font-mono text-lg font-bold tabular-nums text-white">
+                                    {formatComparisonDelta(delta, "lap_time")}
+                                  </p>
+                                  <span
+                                    className="mt-1 inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] font-bold"
+                                    style={{
+                                      color: badgeColor,
+                                      backgroundColor: `${badgeColor}22`,
+                                      border: `1px solid ${badgeColor}66`,
+                                    }}
+                                  >
+                                    {badgeLabel}
+                                  </span>
+                                </div>
+                              );
+                            }}
                           />
                           <ReferenceLine y={0} stroke="var(--muted-foreground)" />
                           {neutralizationMarkers.map(({ startLap, endLap, status }) => (
