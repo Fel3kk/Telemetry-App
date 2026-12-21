@@ -5611,15 +5611,36 @@ function showDriverProfile(button) {
 
 function renderDriverProfileTile(name, team, season, rank, titles = 0, seasonsActive = 0, stats = {}) {
   const color = teamColorFor(team);
+  const initials = String(name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+  const points = Number(stats.points) || 0;
+  const wins = Number(stats.wins) || 0;
+  const podiums = Number(stats.podiums) || 0;
+  const teamName = normalizeTeamName(team) || "Unassigned";
   return `<button type="button" data-driver="${escapeHtml(name)}" data-name="${escapeHtml(name.toLowerCase())}" data-team="${escapeHtml(normalizeTeamName(team).toLowerCase())}"
     data-season="${season}" data-rank="${rank}" data-titles="${titles}" data-seasons="${seasonsActive}"
-    data-points="${Number(stats.points) || 0}" data-wins="${Number(stats.wins) || 0}"
-    data-podiums="${Number(stats.podiums) || 0}"
+    data-points="${points}" data-wins="${wins}"
+    data-podiums="${podiums}"
     data-poles="${(Number(stats.gp_poles) || 0) + (Number(stats.sprint_poles) || 0)}"
     data-analyzer-click="showDriverProfile(this)"
-    style="position:relative;display:flex;aspect-ratio:1;min-width:0;min-height:0;overflow:hidden;align-items:flex-end;justify-content:flex-start;padding:8px;border:1px solid rgba(255,255,255,.2);border-radius:12px;background:${color};color:#fff;cursor:pointer;text-align:left;">
-    <span aria-hidden="true" style="position:absolute;inset:25% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.85));pointer-events:none;"></span>
-    <strong style="position:absolute;inset-inline:0;bottom:0;overflow:hidden;padding:8px;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">${escapeHtml(name.toUpperCase())}</strong>
+    aria-label="${escapeHtml(`${name}, ${teamName}, P${rank}, ${points} points, ${wins} wins, ${podiums} podiums`)}"
+    class="driver-profile-tile" style="--team-color:${color};">
+    <span class="driver-profile-tile__top">
+      <span class="driver-profile-tile__rank">P${rank}</span>
+      <span class="driver-profile-tile__initials" aria-hidden="true">${escapeHtml(initials || "—")}</span>
+    </span>
+    <strong class="driver-profile-tile__name">${escapeHtml(name.toUpperCase())}</strong>
+    <span class="driver-profile-tile__team">${escapeHtml(teamName)}</span>
+    <span class="driver-profile-tile__stats">
+      <span><b>${points}</b><small>PTS</small></span>
+      <span><b>${wins}</b><small>WINS</small></span>
+      <span><b>${podiums}</b><small>POD</small></span>
+    </span>
   </button>`;
 }
 
@@ -5680,7 +5701,7 @@ function renderSeasonStatsTable() {
     <p class="records-legend">Season ${season} · Select a driver to view their full season profile.</p>
     <div class="driver-profile-section">
       ${renderDriverProfileSort()}
-      <div class="driver-profile-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;">
+    <div class="driver-profile-grid">
         ${tiles || `<p class="rec-empty">No driver stats for this season yet.</p>`}
       </div>
     </div>`;
@@ -5937,7 +5958,7 @@ function renderRecordsTable() {
         <p class="records-legend">Select a driver tile to open their complete career profile.</p>
         <div class="driver-profile-section">
           ${renderDriverProfileSort(true)}
-          <div class="driver-profile-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;">
+        <div class="driver-profile-grid">
             ${driverTiles || `<p class="rec-empty">No race results yet.</p>`}
           </div>
         </div>
@@ -6982,9 +7003,11 @@ function renderStintStrip() {
     .join("");
 
   el.innerHTML =
-    `<div class="stint-strip-row">${strip}</div>` +
-    `<div class="strategy-actions">
-       <button type="button" class="strategy-add-btn" data-analyzer-click="saveCurrentStintsAsStrategy()">+ Add as tyre strategy</button>
+    `<div class="stint-summary-toolbar">
+       <div class="stint-strip-row">${strip}</div>
+       <div class="strategy-actions">
+         <button type="button" class="strategy-add-btn" data-analyzer-click="saveCurrentStintsAsStrategy()"><span aria-hidden="true">+</span> Add as tyre strategy</button>
+       </div>
      </div>
      <div class="strategy-list" id="strategyList"></div>`;
 

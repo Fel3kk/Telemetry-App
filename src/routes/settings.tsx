@@ -24,7 +24,7 @@ const themes: { value: ThemePreference; label: string; description: string }[] =
     value: "liquid-glass",
     label: "Liquid glass (experimental)",
     description:
-      "Translucent panels with a soft glass blur. Experimental styling may be incomplete.",
+      "Layered translucent panels with refracted borders, specular highlights, and ambient color glows.",
   },
 ];
 
@@ -94,7 +94,7 @@ function SettingsPage() {
             </p>
           </section>
 
-          <section className="rounded-xl border border-border bg-card/60 p-4 sm:p-6">
+          <section className="glass-surface rounded-xl border border-border bg-card/60 p-4 sm:p-6">
             <h2 className="text-lg font-bold">Appearance</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Choose how the app looks on this device.
@@ -129,7 +129,7 @@ function SettingsPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-border bg-card/60 p-4 sm:p-6">
+          <section className="glass-surface rounded-xl border border-border bg-card/60 p-4 sm:p-6">
             <h2 className="text-lg font-bold">Data export</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Download a ZIP backup of your account-owned data. Exports contain JSON table files;

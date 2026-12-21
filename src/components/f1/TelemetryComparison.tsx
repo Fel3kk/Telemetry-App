@@ -271,6 +271,8 @@ function ComparisonPanel({
                         tickFormatter={(value) => formatComparisonValue(Number(value), "lap_time")}
                       />
                       <Tooltip
+                        itemStyle={{ color: "var(--foreground)" }}
+                        labelStyle={{ color: "var(--foreground)", fontWeight: 600 }}
                         contentStyle={{
                           background: "var(--popover)",
                           borderColor: "var(--border)",

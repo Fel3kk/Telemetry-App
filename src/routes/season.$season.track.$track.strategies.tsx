@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
 import { TyreStrategyTimeline } from "@/components/f1/TyreStrategyTimeline";
+import { getActiveCareer } from "@/lib/career";
+import { generateTyreStrategy } from "@/lib/strategy-ai.functions";
 import { titleCaseTrack, trackSlug } from "@/lib/f1-shell";
 import {
   COMPOUNDS,
@@ -10,12 +12,15 @@ import {
   compoundText,
   createStrategy,
   deleteStrategy,
+  listRaceStrategyCopies,
   listStrategies,
   relayStints,
   stintLaps,
   totalLaps,
+  trackStrategyPresets,
   trackLapLimit,
   updateStrategy,
+  type RaceStrategyCopy,
   type Strategy,
   type StrategyStint,
 } from "@/lib/strategies";
@@ -24,7 +29,16 @@ export const Route = createFileRoute("/season/$season/track/$track/strategies")(
   head: ({ params }) => {
     const title = `${titleCaseTrack(params.track)} Tyre Strategies · F1 Telemetry`;
     const description = `Plan and compare tyre stints for ${titleCaseTrack(params.track)} in Season ${params.season}.`;
-    return { meta: [{ title }, { name: "description", content: description }, { property: "og:title", content: title }, { property: "og:description", content: description }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] };
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary" },
+      ],
+    };
   },
   component: StrategiesPage,
 });
@@ -37,15 +51,16 @@ type Draft = {
   stints: StrategyStint[];
 };
 
-function emptyDraft(): Draft {
+function emptyDraft(laps = 50): Draft {
+  const firstStintLaps = Math.ceil(laps / 2);
   return {
     id: null,
     name: "",
     notes: "",
     source: "custom",
     stints: relayStints([
-      { compound: "Medium", start_lap: 1, end_lap: 20 },
-      { compound: "Hard", start_lap: 1, end_lap: 30 },
+      { compound: "Medium", start_lap: 1, end_lap: firstStintLaps },
+      { compound: "Hard", start_lap: 1, end_lap: laps - firstStintLaps },
     ]),
   };
 }
@@ -61,6 +76,10 @@ function StrategiesPage() {
   const [err, setErr] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [career, setCareer] = useState<string | null>(null);
+  const [raceCopies, setRaceCopies] = useState<RaceStrategyCopy[]>([]);
+  const [raceCopyError, setRaceCopyError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -75,36 +94,103 @@ function StrategiesPage() {
 
   useEffect(reload, [reload]);
 
+  useEffect(() => {
+    setCareer(getActiveCareer());
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listRaceStrategyCopies(Number(season) || 1, trackKey, career)
+      .then((copies) => {
+        if (active) {
+          setRaceCopies(copies);
+          setRaceCopyError(null);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setRaceCopyError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [career, season, trackKey]);
+
   const draftTotal = useMemo(() => (draft ? totalLaps(draft.stints) : 0), [draft]);
   const lapLimit = useMemo(() => trackLapLimit(trackKey), [trackKey]);
+  const presets = useMemo(() => trackStrategyPresets(trackKey), [trackKey]);
   const overLimit = lapLimit != null && draftTotal > lapLimit;
+
+  async function recommendWithAi() {
+    if (lapLimit == null) {
+      setErr(
+        "There is no known race distance for this track, so an exact-lap recommendation is unavailable.",
+      );
+      return;
+    }
+    setAiLoading(true);
+    setErr(null);
+    try {
+      const result = await generateTyreStrategy({
+        data: {
+          season: Number(season) || 1,
+          career,
+          trackKey,
+          raceLaps: lapLimit,
+        },
+      });
+      if (!result.ok) {
+        setErr(result.error);
+        return;
+      }
+      setDraft({
+        id: null,
+        name: result.name,
+        notes: result.notes,
+        source: "custom",
+        stints: result.stints,
+      });
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : String(error));
+    } finally {
+      setAiLoading(false);
+    }
+  }
 
   async function save() {
     if (!draft) return;
     setSaving(true);
     try {
       if (lapLimit != null && totalLaps(draft.stints) > lapLimit) {
-        setErr(`This strategy is longer than the race: ${totalLaps(draft.stints)} laps vs ${lapLimit} at ${display}.`);
+        setErr(
+          `This strategy is longer than the race: ${totalLaps(draft.stints)} laps vs ${lapLimit} at ${display}.`,
+        );
         return;
       }
       const stints = relayStints(draft.stints);
       const name = draft.name.trim() || autoName(stints);
       if (draft.id) {
-        await updateStrategy(draft.id, { name, notes: draft.notes, stints });
+        await updateStrategy(draft.id, {
+          name,
+          notes: draft.notes,
+          source: draft.source,
+          stints,
+        });
       } else {
         await createStrategy({
           track_key: trackKey,
           season: Number(season) || null,
           name,
           notes: draft.notes,
-          source: "custom",
+          source: draft.source,
           stints,
         });
       }
       setDraft(null);
       reload();
-    } catch (e: any) {
-      setErr(e?.message ?? String(e));
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
@@ -135,7 +221,7 @@ function StrategiesPage() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setDraft(emptyDraft())}
+              onClick={() => setDraft(emptyDraft(lapLimit ?? 50))}
               className="rounded-md bg-red-500 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-red-400"
             >
               + New strategy
@@ -156,6 +242,76 @@ function StrategiesPage() {
             {err}
           </div>
         )}
+
+        <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
+          <label className="flex min-w-[220px] flex-1 items-center gap-2 text-xs font-semibold text-white/60">
+            <span className="shrink-0">Copy from Race</span>
+            <select
+              value=""
+              aria-label="Copy tyre strategy from uploaded race telemetry"
+              onChange={(event) => {
+                const copied = raceCopies.find(
+                  (entry) => `${entry.id}::${entry.driver}` === event.target.value,
+                );
+                if (!copied) return;
+                setDraft({
+                  id: null,
+                  name: `${copied.driver} · ${titleCaseTrack(track)} (copy)`,
+                  notes: `Copied actual tyre stints from ${copied.label}.`,
+                  source: "race",
+                  stints: copied.stints,
+                });
+              }}
+              disabled={!raceCopies.length}
+              className="min-w-0 flex-1 rounded-md border border-white/15 bg-black/40 px-2 py-1.5 text-xs text-white disabled:opacity-50"
+            >
+              <option value="">
+                {raceCopies.length
+                  ? "Select a recorded driver strategy…"
+                  : "No recorded race strategies"}
+              </option>
+              {raceCopies.map((copy, index) => (
+                <option
+                  key={`${copy.id}-${copy.driver}-${index}`}
+                  value={`${copy.id}::${copy.driver}`}
+                >
+                  {copy.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {presets.map((preset) => (
+            <button
+              key={preset.name}
+              type="button"
+              onClick={() =>
+                setDraft({
+                  id: null,
+                  name: preset.name,
+                  notes: preset.notes,
+                  source: "custom",
+                  stints: preset.stints,
+                })
+              }
+              className="rounded-md border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold hover:bg-white/10"
+            >
+              {preset.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => void recommendWithAi()}
+            disabled={aiLoading || lapLimit == null}
+            className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/20 disabled:opacity-50"
+          >
+            {aiLoading ? "Generating…" : "AI recommended"}
+          </button>
+          {raceCopyError && (
+            <p role="alert" className="basis-full text-xs text-red-300">
+              Could not load race strategies: {raceCopyError}
+            </p>
+          )}
+        </div>
 
         <TyreStrategyTimeline season={Number(season)} track={track} cat={cat} />
 
@@ -301,7 +457,7 @@ function StrategiesPage() {
                         name: s.name,
                         notes: s.notes,
                         source: s.source,
-                        stints: s.stints.length ? s.stints : emptyDraft().stints,
+                        stints: s.stints.length ? s.stints : emptyDraft(lapLimit ?? 50).stints,
                       })
                     }
                     className="rounded-md border border-white/10 px-2 py-1 text-xs hover:border-red-500/60"

@@ -156,7 +156,7 @@
   color-scheme: dark;
   --background: oklch(0.16 0.035 265);
   --foreground: oklch(0.96 0.008 250);
-  --card: oklch(0.28 0.04 265 / 62%);
+  --card: oklch(0.28 0.04 265 / 54%);
   --card-foreground: oklch(0.96 0.008 250);
   --popover: oklch(0.24 0.04 265 / 88%);
   --popover-foreground: oklch(0.96 0.008 250);
@@ -220,19 +220,42 @@
 
 :root.liquid-glass-theme body {
   background:
-    radial-gradient(ellipse at 12% 8%, oklch(0.4 0.1 265 / 45%), transparent 48%),
-    radial-gradient(ellipse at 88% 18%, oklch(0.42 0.12 25 / 22%), transparent 42%),
+    radial-gradient(ellipse at 12% 8%, oklch(0.4 0.1 265 / 48%), transparent 48%),
+    radial-gradient(ellipse at 88% 18%, oklch(0.42 0.12 25 / 25%), transparent 42%),
+    radial-gradient(ellipse at 50% 70%, oklch(0.36 0.11 190 / 15%), transparent 54%),
     var(--background);
   background-attachment: fixed;
 }
 
 .liquid-glass-theme header {
-  background-color: oklch(0.19 0.035 265 / 72%);
-  backdrop-filter: blur(24px) saturate(170%);
+  background-color: oklch(0.19 0.035 265 / 68%);
+  background-image: linear-gradient(115deg, rgba(255, 255, 255, 0.09), transparent 48%);
+  border-color: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 8px 32px rgba(0, 0, 0, 0.35),
+    0 10px 38px rgba(56, 189, 248, 0.08);
 }
 
 .liquid-glass-theme [class*="bg-card"] {
-  backdrop-filter: blur(20px) saturate(150%);
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.075), transparent 45%);
+  border-color: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 8px 32px rgba(0, 0, 0, 0.35),
+    0 10px 38px rgba(56, 189, 248, 0.06);
+}
+
+.liquid-glass-theme .glass-surface {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.075), transparent 45%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 8px 32px rgba(0, 0, 0, 0.35),
+    0 10px 38px rgba(56, 189, 248, 0.06);
 }
 
 @media (max-width: 639px) {

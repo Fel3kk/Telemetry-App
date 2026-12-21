@@ -18,6 +18,8 @@ import {
   saveSprintWeekends,
 } from "@/lib/f1-stats";
 import { ShellHeader, ShellPage } from "@/components/f1/ShellHeader";
+import { SeasonAiAnalyst } from "@/components/f1/SeasonAiAnalyst";
+import { getActiveCareer } from "@/lib/career";
 
 const EXTRA_NAMES: Record<string, string> = Object.fromEntries(
   EXTRA_TRACKS.map((track) => [track.slug, track.name]),
@@ -60,8 +62,13 @@ function TitlePage() {
     typeof window !== "undefined" ? loadExtraTracks(seasonN) : new Set(),
   );
   const [showCalendar, setShowCalendar] = useState(false);
+  const [career, setCareer] = useState<string | null>(null);
 
   // Each season keeps its own calendar, sprint weekends and added tracks.
+  useEffect(() => {
+    setCareer(getActiveCareer());
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     setExcluded(loadExcludedTracks(seasonN));
@@ -163,6 +170,7 @@ function TitlePage() {
 
         {standings.length > 0 && (
           <>
+            <SeasonAiAnalyst season={seasonN} career={career} />
             <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <HeroStat
                 label="Leader"

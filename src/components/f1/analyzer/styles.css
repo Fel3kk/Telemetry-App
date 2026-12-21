@@ -2385,6 +2385,124 @@ button:hover, .download-btn:hover {
   background: var(--accent, #e10600);
   border-radius: 2px;
 }
+.driver-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+.driver-profile-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 166px;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid color-mix(in srgb, var(--team-color) 45%, rgba(255,255,255,.12));
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--team-color) 23%, transparent), transparent 58%),
+    linear-gradient(145deg, color-mix(in srgb, var(--team-color) 12%, var(--bg-3)), var(--bg-1));
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.driver-profile-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, var(--team-color), color-mix(in srgb, var(--team-color) 38%, white));
+}
+.driver-profile-tile:hover,
+.driver-profile-tile:focus-visible {
+  z-index: 1;
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--team-color) 72%, white);
+  box-shadow: 0 10px 24px rgba(0,0,0,.32), 0 0 20px color-mix(in srgb, var(--team-color) 26%, transparent);
+  outline: none;
+}
+.driver-profile-tile__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.driver-profile-tile__rank,
+.driver-profile-tile__initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--team-color) 45%, rgba(255,255,255,.12));
+  background: rgba(0,0,0,.24);
+  color: #fff;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+}
+.driver-profile-tile__rank {
+  min-width: 30px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--team-color);
+}
+.driver-profile-tile__initials {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.driver-profile-tile__name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.driver-profile-tile__team {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.driver-profile-tile__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: auto;
+}
+.driver-profile-tile__stats > span {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 6px;
+  background: rgba(0,0,0,.2);
+}
+.driver-profile-tile__stats b {
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.driver-profile-tile__stats small {
+  color: var(--text-mute);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .07em;
+}
 .records-table th.rec-num,
 .records-table td.rec-num {
   text-align: center;
@@ -3221,26 +3339,32 @@ button:hover, .download-btn:hover {
 }
 
 /* ---- Tyre strategies (Race Story) ---- */
-.stint-strip-row { display: flex; width: 100%; }
-.strategy-actions { margin-top: 10px; }
+.stint-summary-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stint-strip-row { display: flex; flex: 1 1 260px; min-width: 0; width: 100%; }
+.strategy-actions { display: flex; flex: 0 0 auto; }
 .strategy-add-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
   flex-shrink: 0;
-  background: rgba(239, 51, 64, 0.12);
-  border: 1px solid rgba(239, 51, 64, 0.5);
-  color: #fff;
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 700;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--text-dim);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
   transition: 0.15s;
 }
-.strategy-add-btn:hover { background: rgba(239, 51, 64, 0.28); box-shadow: 0 0 12px rgba(239,51,64,0.3); }
+.strategy-add-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.strategy-add-btn span { font-size: 15px; line-height: 0.8; }
 .strategy-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .strategy-row {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -3258,6 +3382,10 @@ button:hover, .download-btn:hover {
 }
 .strategy-mini:hover { border-color: rgba(239,51,64,0.6); color: #fff; }
 
+@media (max-width: 560px) {
+  .stint-summary-toolbar { align-items: stretch; flex-wrap: wrap; }
+  .strategy-actions { justify-content: flex-end; width: 100%; }
+}
 
 /* ============================================================
    Mobile refinements — compact controls without horizontal page overflow
