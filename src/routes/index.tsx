@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Share2, Timer, Trophy, Upload } from "lucide-react";
+import { Share2, Sparkles, Timer, Trophy, Upload } from "lucide-react";
 import {
   fetchSessions,
   fetchDashboardSessions,
@@ -167,7 +167,7 @@ function MainPage() {
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:justify-end sm:gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:justify-end sm:gap-2">
               <Link
                 to="/season/$season/title"
                 params={{ season: String(season) }}
@@ -177,6 +177,14 @@ function MainPage() {
                 <span className="truncate">
                   Title<span className="hidden sm:inline"> Race</span>
                 </span>
+              </Link>
+              <Link
+                to="/season/$season/season-ai"
+                params={{ season: String(season) }}
+                className={ACTION_CLS}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span className="truncate">Season AI</span>
               </Link>
               <Link to="/records" className={ACTION_CLS}>
                 <Timer size={14} aria-hidden="true" />

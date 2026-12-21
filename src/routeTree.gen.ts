@@ -15,6 +15,7 @@ import { Route as CareersRouteImport } from './routes/careers'
 import { Route as RecordsRouteImport } from './routes/records'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as SeasonSeasonSeasonAiRouteImport } from './routes/season.$season.season-ai'
 import { Route as SeasonSeasonTeammateRouteImport } from './routes/season.$season.teammate'
 import { Route as SeasonSeasonTitleRouteImport } from './routes/season.$season.title'
 import { Route as SeasonSeasonTrackTrackRouteImport } from './routes/season.$season.track.$track'
@@ -50,6 +51,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SeasonSeasonSeasonAiRoute = SeasonSeasonSeasonAiRouteImport.update({
+  id: '/season/$season/season-ai',
+  path: '/season/$season/season-ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SeasonSeasonTeammateRoute = SeasonSeasonTeammateRouteImport.update({
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   '/records': typeof RecordsRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/season/$season/season-ai': typeof SeasonSeasonSeasonAiRoute
   '/season/$season/teammate': typeof SeasonSeasonTeammateRoute
   '/season/$season/title': typeof SeasonSeasonTitleRoute
   '/season/$season/track/$track': typeof SeasonSeasonTrackTrackRouteWithChildren
@@ -107,6 +114,7 @@ export interface FileRoutesByTo {
   '/records': typeof RecordsRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/season/$season/season-ai': typeof SeasonSeasonSeasonAiRoute
   '/season/$season/teammate': typeof SeasonSeasonTeammateRoute
   '/season/$season/title': typeof SeasonSeasonTitleRoute
   '/season/$season/track/$track/$view': typeof SeasonSeasonTrackTrackViewRoute
@@ -121,6 +129,7 @@ export interface FileRoutesById {
   '/records': typeof RecordsRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/season/$season/season-ai': typeof SeasonSeasonSeasonAiRoute
   '/season/$season/teammate': typeof SeasonSeasonTeammateRoute
   '/season/$season/title': typeof SeasonSeasonTitleRoute
   '/season/$season/track/$track': typeof SeasonSeasonTrackTrackRouteWithChildren
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
     | '/records'
     | '/settings'
     | '/sitemap.xml'
+    | '/season/$season/season-ai'
     | '/season/$season/teammate'
     | '/season/$season/title'
     | '/season/$season/track/$track'
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/records'
     | '/settings'
     | '/sitemap.xml'
+    | '/season/$season/season-ai'
     | '/season/$season/teammate'
     | '/season/$season/title'
     | '/season/$season/track/$track/$view'
@@ -164,6 +175,7 @@ export interface FileRouteTypes {
     | '/records'
     | '/settings'
     | '/sitemap.xml'
+    | '/season/$season/season-ai'
     | '/season/$season/teammate'
     | '/season/$season/title'
     | '/season/$season/track/$track'
@@ -179,6 +191,7 @@ export interface RootRouteChildren {
   RecordsRoute: typeof RecordsRoute
   SettingsRoute: typeof SettingsRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  SeasonSeasonSeasonAiRoute: typeof SeasonSeasonSeasonAiRoute
   SeasonSeasonTeammateRoute: typeof SeasonSeasonTeammateRoute
   SeasonSeasonTitleRoute: typeof SeasonSeasonTitleRoute
   SeasonSeasonTrackTrackRoute: typeof SeasonSeasonTrackTrackRouteWithChildren
@@ -226,6 +239,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/season/$season/season-ai': {
+      id: '/season/$season/season-ai'
+      path: '/season/$season/season-ai'
+      fullPath: '/season/$season/season-ai'
+      preLoaderRoute: typeof SeasonSeasonSeasonAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/season/$season/teammate': {
@@ -299,6 +319,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecordsRoute: RecordsRoute,
   SettingsRoute: SettingsRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  SeasonSeasonSeasonAiRoute: SeasonSeasonSeasonAiRoute,
   SeasonSeasonTeammateRoute: SeasonSeasonTeammateRoute,
   SeasonSeasonTitleRoute: SeasonSeasonTitleRoute,
   SeasonSeasonTrackTrackRoute: SeasonSeasonTrackTrackRouteWithChildren,

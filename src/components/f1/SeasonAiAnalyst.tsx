@@ -5,7 +5,22 @@ import { askSeasonAnalyst } from "@/lib/season-ai.functions";
 const SUGGESTIONS = [
   { label: "Head-to-head", question: "Compare my qualifying and race pace with my teammate." },
   { label: "Best comeback", question: "Which race had my biggest grid gain?" },
-  { label: "Constructors battle", question: "How is the constructors battle shaping up?" },
+  {
+    label: "Constructors battle",
+    question: "How is the constructors championship battle shaping up?",
+  },
+  {
+    label: "Latest double podium",
+    question: "When was the last time our team got a double podium?",
+  },
+  {
+    label: "Team pace comparison",
+    question: "Compare driver qualifying and race pace across the team.",
+  },
+  {
+    label: "Team consistency & DNFs",
+    question: "Summarize team consistency, points, and DNF records.",
+  },
 ];
 
 type Turn = { question: string; answer: string };

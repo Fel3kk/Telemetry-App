@@ -11,6 +11,8 @@ import { RaceEngineering } from "@/components/f1/RaceEngineering";
 import { NativeGraphsPage } from "@/components/f1/NativeGraphsPage";
 import { NativeWeekendViews } from "@/components/f1/NativeWeekendViews";
 import { AnalyzerView } from "@/components/f1/AnalyzerView";
+import { SeasonAiAnalyst } from "@/components/f1/SeasonAiAnalyst";
+import { getActiveCareer } from "@/lib/career";
 
 export const Route = createFileRoute("/season/$season/track/$track/$view")({
   head: ({ params }) => {
@@ -39,6 +41,7 @@ const LABELS: Record<string, string> = {
   "quali-simulation": "Qualifying Simulation",
   "ers-map": "ERS Map",
   "ai-debrief": "AI Race Engineer",
+  "season-ai": "Season AI Analyst",
   grid: "Starting Grid",
   "race-story": "Race Story",
   compare: "Telemetry Comparison",
@@ -110,15 +113,9 @@ function ViewPage() {
           <RaceEngineering season={Number(season)} track={track} />
         ) : view === "graphs" ? (
           <NativeGraphsPage season={Number(season)} track={track} cat={cat} />
-        ) : [
-            "standings",
-            "progress",
-            "quali-results",
-            "grid",
-            "race-story",
-            "data",
-            "practice",
-          ].includes(view) ? (
+        ) : view === "season-ai" ? (
+          <SeasonAiAnalyst season={Number(season)} career={getActiveCareer()} />
+        ) : ["standings", "progress", "quali-results", "grid", "data"].includes(view) ? (
           <NativeWeekendViews season={Number(season)} track={track} view={view} cat={cat} />
         ) : (
           <AnalyzerView season={Number(season)} track={track} view={view} cat={cat} />

@@ -19,6 +19,7 @@ import {
   Medal,
   Pencil,
   Route as RouteIcon,
+  Sparkles,
   Timer,
   Trophy,
   Wrench,
@@ -93,7 +94,7 @@ const GROUPS = [
     id: "season",
     label: "Championship & Season",
     icon: Trophy,
-    views: ["standings", "season-stats", "records", "progress", "teammate"],
+    views: ["standings", "season-stats", "records", "progress", "season-ai", "teammate"],
   },
 ] as const;
 type GroupId = (typeof GROUPS)[number]["id"];
@@ -123,6 +124,12 @@ const OPTIONS: Opt[] = [
     label: "Season Progress",
     icon: ChartLine,
     desc: "Points & position by round, drivers and teams",
+  },
+  {
+    view: "season-ai",
+    label: "Season AI",
+    icon: Sparkles,
+    desc: "Championship analyst: team stats, double podiums, driver comparisons, and multi-race intelligence",
   },
   { view: "quali-results", label: "Qualifying", icon: Timer, desc: "Q1–Q3 / shootout times" },
   {
@@ -194,6 +201,7 @@ const ACCENTS: Record<string, string> = {
   "season-stats": "#4bf09a",
   records: "#cf9bff",
   progress: "#5cb0ff",
+  "season-ai": "#c084fc",
   "quali-results": "#4bf09a",
   "quali-simulation": "var(--replay-rival)",
   "ers-map": "#22c55e",
