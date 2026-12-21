@@ -303,10 +303,10 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
   return (
     <section className="space-y-3 rounded-xl border border-border/80 bg-card/50 p-3 sm:p-5">
       <div>
-        <h2 className="text-lg font-bold sm:text-xl">Tyre degradation & pit window</h2>
+        <h2 className="text-lg font-bold sm:text-xl">Tyre wear & lap pace</h2>
         <p className="text-xs text-muted-foreground">
-          Lap time against average recorded tyre wear. The 80% marker is a wear-threshold heuristic,
-          not a simulator-specific cliff model.
+          Each point is one clean recorded lap: average available per-wheel tyre wear (%) versus lap
+          time. This describes uploaded telemetry and does not predict tyre life or pit windows.
         </p>
       </div>
       {!analysis.points.length ? (
@@ -329,7 +329,7 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
           </div>
           <div className="h-56 min-w-0 sm:h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
+              <ScatterChart margin={{ top: 8, right: 8, bottom: 8, left: 12 }}>
                 <CartesianGrid stroke="var(--border)" />
                 <XAxis
                   type="number"
@@ -344,8 +344,10 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
                   dataKey="lapTime"
                   name="Lap time"
                   domain={["auto", "auto"]}
+                  width={76}
                   stroke="var(--muted-foreground)"
                   tick={{ fontSize: 10 }}
+                  tickMargin={8}
                   tickFormatter={(value) => formatEngineeringTime(Number(value))}
                 />
                 <Tooltip
@@ -388,11 +390,11 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
                   {compound.compound}
                 </h3>
                 <p className="mt-1 text-sm">
-                  Degradation:{" "}
+                  Observed per-stint lap-time trend:{" "}
                   <strong className="font-mono">
-                    {compound.degradationSecondsPerLap == null
+                    {compound.lapTimeTrendSecondsPerLap == null
                       ? "—"
-                      : `+${compound.degradationSecondsPerLap.toFixed(3)} s/lap`}
+                      : `${compound.lapTimeTrendSecondsPerLap > 0 ? "+" : ""}${compound.lapTimeTrendSecondsPerLap.toFixed(3)} s/lap`}
                   </strong>
                 </p>
                 {compound.latest ? (
@@ -403,14 +405,9 @@ function TyreAnalyzer({ analysis }: { analysis: ReturnType<typeof tyreDegradatio
                 ) : (
                   <p className="text-xs text-muted-foreground">No tyre wear readings</p>
                 )}
-                <p
-                  className={`mt-1 text-xs ${compound.atWearThreshold ? "font-semibold text-amber-400" : "text-muted-foreground"}`}
-                >
-                  {compound.atWearThreshold
-                    ? "80% wear threshold observed"
-                    : compound.lapsToThreshold != null
-                      ? `Estimated ${compound.lapsToThreshold} stint laps to 80% wear`
-                      : "Pit window estimate unavailable"}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Trend uses stints with at least four clean laps and includes fuel, traffic,
+                  weather, and setup effects.
                 </p>
               </article>
             ))}
@@ -443,7 +440,7 @@ function FuelPace({ rows }: { rows: ReturnType<typeof fuelCorrectedPace> }) {
       ) : (
         <div className="h-64 min-w-0 sm:h-72">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartRows} margin={{ top: 12, right: 8, left: 0, bottom: 18 }}>
+            <LineChart data={chartRows} margin={{ top: 12, right: 8, left: 12, bottom: 18 }}>
               <CartesianGrid stroke="var(--border)" />
               <XAxis
                 dataKey="label"
@@ -457,6 +454,8 @@ function FuelPace({ rows }: { rows: ReturnType<typeof fuelCorrectedPace> }) {
                 stroke="var(--muted-foreground)"
               />
               <YAxis
+                width={80}
+                tickMargin={8}
                 domain={["auto", "auto"]}
                 stroke="var(--muted-foreground)"
                 tickFormatter={(value) => formatEngineeringTime(Number(value))}

@@ -178,10 +178,7 @@ function median(values: number[]) {
 export function tyreDegradation(sessions: EngineeringSession[]) {
   const points: TyrePoint[] = [];
   const timeSlopes: Record<TyreCompound, number[]> = { Soft: [], Medium: [], Hard: [] };
-  const wearSlopes: Record<TyreCompound, number[]> = { Soft: [], Medium: [], Hard: [] };
-  const current: Partial<
-    Record<TyreCompound, { session: string; lap: number; wear: number; stintLap: number }>
-  > = {};
+  const current: Partial<Record<TyreCompound, { session: string; lap: number; wear: number }>> = {};
 
   for (const session of sessions) {
     const laps = [...session.lap_history].sort((a, b) => Number(a.lap) - Number(b.lap));
@@ -191,12 +188,12 @@ export function tyreDegradation(sessions: EngineeringSession[]) {
 
     const finishStint = () => {
       if (!activeCompound) return;
-      const timeSlope = linearSlope(
-        stint.map((point) => ({ x: point.stintLap, y: point.lapTime })),
-      );
-      const wearSlope = linearSlope(stint.map((point) => ({ x: point.stintLap, y: point.wear })));
-      if (timeSlope != null) timeSlopes[activeCompound].push(timeSlope);
-      if (wearSlope != null) wearSlopes[activeCompound].push(wearSlope);
+      if (stint.length >= 4) {
+        const timeSlope = linearSlope(
+          stint.map((point) => ({ x: point.stintLap, y: point.lapTime })),
+        );
+        if (timeSlope != null) timeSlopes[activeCompound].push(timeSlope);
+      }
       stint = [];
     };
 
@@ -238,7 +235,6 @@ export function tyreDegradation(sessions: EngineeringSession[]) {
         session: point.session,
         lap: lapNumber,
         wear,
-        stintLap: point.stintLap,
       };
     }
     finishStint();
@@ -246,17 +242,10 @@ export function tyreDegradation(sessions: EngineeringSession[]) {
 
   const compounds = (["Soft", "Medium", "Hard"] as const).map((compound) => {
     const latest = current[compound] ?? null;
-    const rate = median(wearSlopes[compound].filter((slope) => slope > 0));
-    const degradation = median(timeSlopes[compound].filter((slope) => slope > 0));
-    const lapsToThreshold =
-      latest && latest.wear < 80 && rate != null ? Math.ceil((80 - latest.wear) / rate) : null;
     return {
       compound,
-      degradationSecondsPerLap: degradation,
-      wearPercentPerLap: rate,
+      lapTimeTrendSecondsPerLap: median(timeSlopes[compound]),
       latest,
-      atWearThreshold: points.some((point) => point.compound === compound && point.wear >= 80),
-      lapsToThreshold,
     };
   });
 

@@ -351,7 +351,7 @@ function ComparisonPanel({
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart
                           data={rows}
-                          margin={{ top: 12, right: 8, left: 0, bottom: 8 }}
+                          margin={{ top: 12, right: 8, left: 12, bottom: 8 }}
                           onMouseMove={(state) => {
                             const lap = Number(state?.activeLabel);
                             if (Number.isInteger(lap) && lap > 0) setActiveLap(lap);
@@ -372,7 +372,8 @@ function ComparisonPanel({
                             tickLine={false}
                           />
                           <YAxis
-                            width={64}
+                            width={80}
+                            tickMargin={8}
                             domain={deltaDomain ?? ["auto", "auto"]}
                             allowDataOverflow
                             stroke="var(--muted-foreground)"

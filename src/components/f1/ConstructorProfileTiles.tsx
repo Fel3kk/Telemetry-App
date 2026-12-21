@@ -12,8 +12,6 @@ import { TEAM_COLORS } from "@/lib/team-colors";
 import { ProfileCompareDialog, type ProfileCompareRow } from "@/components/f1/ProfileCompareDialog";
 import { ProfileTileButton } from "@/components/f1/ProfileTileButton";
 import { comparisonWinner } from "@/lib/profile-comparison";
-import { teamLogo } from "@/lib/profile-images";
-import { profilePhotoLookupKey, useProfilePhotos } from "@/lib/profile-photos";
 
 type SortKey = "points" | "team" | "wins" | "podiums" | "poles" | "titles" | "seasons";
 
@@ -29,7 +27,6 @@ export function ConstructorProfileTiles({
   const [comparison, setComparison] = useState<
     [ConstructorCareerProfile, ConstructorCareerProfile] | null
   >(null);
-  const profilePhotos = useProfilePhotos();
   const sortedConstructors = useMemo(
     () =>
       [...constructors].sort((a, b) => {
@@ -114,24 +111,11 @@ export function ConstructorProfileTiles({
         {sortedConstructors.map((constructor) => {
           const isSelected = selectedTeams.includes(constructor.team);
           const selectionLimitReached = compareMode && selectedTeams.length === 2 && !isSelected;
-          const defaultImageSrc = teamLogo(constructor.team);
-          const photoKey = profilePhotoLookupKey("team", constructor.team);
-          const customImageSrc = profilePhotos.photos[photoKey];
           return (
             <ProfileTileButton
               key={constructor.team}
               name={constructor.team}
-              profileType="team"
-              imageSrc={customImageSrc ?? defaultImageSrc}
-              fallbackImageSrc={defaultImageSrc}
               backgroundColor={TEAM_COLORS[canonicalTeam(constructor.team)] ?? "#9aa0a6"}
-              photoEditable={Boolean(profilePhotos.owner)}
-              hasCustomPhoto={Boolean(customImageSrc)}
-              photoBusy={profilePhotos.isSaving}
-              onPhotoUpload={(file) => profilePhotos.upload("team", constructor.team, file)}
-              onPhotoRemove={
-                customImageSrc ? () => profilePhotos.remove("team", constructor.team) : undefined
-              }
               selected={compareMode ? isSelected : undefined}
               disabled={selectionLimitReached}
               ariaLabel={
@@ -146,11 +130,6 @@ export function ConstructorProfileTiles({
           );
         })}
       </div>
-      {profilePhotos.error && (
-        <p role="alert" className="mt-3 text-xs text-red-400">
-          Could not load or save profile photos: {profilePhotos.error.message}
-        </p>
-      )}
       {comparison && (
         <ProfileCompareDialog
           open={comparison !== null}

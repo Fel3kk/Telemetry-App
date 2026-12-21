@@ -1,16 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchSessions, loadCachedSessions, type Session } from "@/lib/f1-shell";
-import {
-  computeConstructorStandings,
-  driverTeamHistories,
-  seasonDriverProfiles,
-} from "@/lib/f1-stats";
+import { computeConstructorStandings, seasonDriverProfiles } from "@/lib/f1-stats";
 import { canonicalTeam } from "@/lib/driver-identity";
 import { DriverProfileDialog, type DriverProfile } from "@/components/f1/DriverProfileDialog";
 import { DriverProfileTiles } from "@/components/f1/DriverProfileTiles";
-import { profilePhotoLookupKey, useProfilePhotos } from "@/lib/profile-photos";
 import { TEAM_COLORS } from "@/lib/team-colors";
-import { teamLogo } from "@/lib/profile-images";
 
 export function SeasonStats({ season }: { season: number }) {
   const cached = typeof window !== "undefined" ? loadCachedSessions() : null;
@@ -18,7 +12,6 @@ export function SeasonStats({ season }: { season: number }) {
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
   const [selectedDriver, setSelectedDriver] = useState<DriverProfile | null>(null);
-  const profilePhotos = useProfilePhotos();
 
   useEffect(() => {
     let cancelled = false;
@@ -46,8 +39,6 @@ export function SeasonStats({ season }: { season: number }) {
     () => computeConstructorStandings(seasonSessions),
     [seasonSessions],
   );
-  const teamHistories = useMemo(() => driverTeamHistories(sessions), [sessions]);
-
   return (
     <>
       <p className="mb-3 text-sm text-white/50">
@@ -58,13 +49,7 @@ export function SeasonStats({ season }: { season: number }) {
       {!loading && !error && drivers.length === 0 && (
         <p className="py-6 text-sm text-white/50">No driver stats for this season yet.</p>
       )}
-      {drivers.length > 0 && (
-        <DriverProfileTiles
-          drivers={drivers}
-          teamHistories={teamHistories}
-          onSelect={setSelectedDriver}
-        />
-      )}
+      {drivers.length > 0 && <DriverProfileTiles drivers={drivers} onSelect={setSelectedDriver} />}
       {constructorStandings.length > 0 && (
         <section className="mt-8 border-t border-white/10 pt-5">
           <div className="mb-3">
@@ -76,9 +61,6 @@ export function SeasonStats({ season }: { season: number }) {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {constructorStandings.map((team, index) => {
               const teamColor = TEAM_COLORS[canonicalTeam(team.team)] ?? "#9aa0a6";
-              const fallbackImage = teamLogo(team.team);
-              const image =
-                profilePhotos.photos[profilePhotoLookupKey("team", team.team)] ?? fallbackImage;
               return (
                 <article
                   key={team.team}
@@ -89,14 +71,6 @@ export function SeasonStats({ season }: { season: number }) {
                     <span className="font-mono text-xs font-bold text-muted-foreground">
                       P{index + 1}
                     </span>
-                    <img
-                      src={image}
-                      alt=""
-                      onError={(event) => {
-                        event.currentTarget.src = fallbackImage;
-                      }}
-                      className="h-8 w-8 shrink-0 rounded-full bg-black/20 object-contain p-1"
-                    />
                     <h3 className="truncate text-sm font-bold">{team.team}</h3>
                   </div>
                   <dl className="grid grid-cols-4 gap-1">
@@ -109,11 +83,6 @@ export function SeasonStats({ season }: { season: number }) {
               );
             })}
           </div>
-          {profilePhotos.error && drivers.length === 0 && (
-            <p role="alert" className="mt-3 text-xs text-red-400">
-              Could not load team photos: {profilePhotos.error.message}
-            </p>
-          )}
         </section>
       )}
       <DriverProfileDialog

@@ -152,6 +152,26 @@
   --sidebar-ring: oklch(0.58 0.235 28);
 }
 
+:root.liquid-glass-theme {
+  color-scheme: dark;
+  --background: oklch(0.16 0.035 265);
+  --foreground: oklch(0.96 0.008 250);
+  --card: oklch(0.28 0.04 265 / 62%);
+  --card-foreground: oklch(0.96 0.008 250);
+  --popover: oklch(0.24 0.04 265 / 88%);
+  --popover-foreground: oklch(0.96 0.008 250);
+  --secondary: oklch(0.32 0.04 265 / 68%);
+  --secondary-foreground: oklch(0.96 0.008 250);
+  --muted: oklch(0.3 0.04 265 / 62%);
+  --muted-foreground: oklch(0.76 0.02 255);
+  --accent: oklch(0.38 0.045 265 / 72%);
+  --accent-foreground: oklch(0.98 0.005 250);
+  --border: oklch(1 0.01 250 / 18%);
+  --input: oklch(1 0.01 250 / 22%);
+  --sidebar: oklch(0.22 0.04 265 / 78%);
+  --sidebar-border: oklch(1 0.01 250 / 18%);
+}
+
 .dark {
   --background: oklch(0.129 0.042 264.695);
   --foreground: oklch(0.984 0.003 247.858);
@@ -196,6 +216,23 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
+}
+
+:root.liquid-glass-theme body {
+  background:
+    radial-gradient(ellipse at 12% 8%, oklch(0.4 0.1 265 / 45%), transparent 48%),
+    radial-gradient(ellipse at 88% 18%, oklch(0.42 0.12 25 / 22%), transparent 42%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+.liquid-glass-theme header {
+  background-color: oklch(0.19 0.035 265 / 72%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+
+.liquid-glass-theme [class*="bg-card"] {
+  backdrop-filter: blur(20px) saturate(150%);
 }
 
 @media (max-width: 639px) {

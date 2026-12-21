@@ -1,38 +1,30 @@
 import { useMemo, useState } from "react";
 import type { DriverProfile } from "@/components/f1/DriverProfileDialog";
 import { ProfileCompareDialog, type ProfileCompareRow } from "@/components/f1/ProfileCompareDialog";
-import { canonicalTeam, normalizeDriver } from "@/lib/driver-identity";
-import type { DriverTeamHistory } from "@/lib/f1-stats";
+import { canonicalTeam } from "@/lib/driver-identity";
 import { comparisonWinner, type ComparisonDirection } from "@/lib/profile-comparison";
-import { driverProfileImage } from "@/lib/profile-images";
-import { profilePhotoLookupKey, useProfilePhotos } from "@/lib/profile-photos";
 import { TEAM_COLORS } from "@/lib/team-colors";
 import { ProfileTileButton } from "@/components/f1/ProfileTileButton";
 
 export type DriverTileProfile = Pick<
   DriverProfile,
   "name" | "team" | "stats" | "titles" | "seasonsActive"
-> & {
-  imageSrc?: string;
-};
+>;
 
 type DriverSortKey =
   "points" | "team" | "name" | "wins" | "podiums" | "poles" | "titles" | "seasons";
 
 export function DriverProfileTiles({
   drivers,
-  teamHistories,
   onSelect,
 }: {
   drivers: DriverTileProfile[];
-  teamHistories: DriverTeamHistory[];
   onSelect: (driver: DriverTileProfile) => void;
 }) {
   const [sortBy, setSortBy] = useState<DriverSortKey>("points");
   const [compareMode, setCompareMode] = useState(false);
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
   const [comparison, setComparison] = useState<[DriverTileProfile, DriverTileProfile] | null>(null);
-  const profilePhotos = useProfilePhotos();
   const sortedDrivers = useMemo(
     () =>
       [...drivers].sort((a, b) => {
@@ -57,10 +49,6 @@ export function DriverProfileTiles({
   );
   const showTitles = drivers.some((driver) => driver.titles !== undefined);
   const showSeasons = drivers.some((driver) => driver.seasonsActive !== undefined);
-  const teamHistoryByDriver = useMemo(
-    () => new Map(teamHistories.map((history) => [history.name, history.seasons])),
-    [teamHistories],
-  );
   const toggleCompareMode = () => {
     setCompareMode((active) => !active);
     setSelectedNames([]);
@@ -130,29 +118,11 @@ export function DriverProfileTiles({
         {sortedDrivers.map((driver) => {
           const isSelected = selectedNames.includes(driver.name);
           const selectionLimitReached = compareMode && selectedNames.length === 2 && !isSelected;
-          const defaultImageSrc = driverProfileImage(
-            driver.name,
-            driver.stats.season,
-            teamHistoryByDriver.get(normalizeDriver(driver.name)),
-          );
-          const photoKey = profilePhotoLookupKey("driver", driver.name);
-          const customImageSrc = profilePhotos.photos[photoKey];
-          const imageSrc = customImageSrc ?? defaultImageSrc;
           return (
             <ProfileTileButton
               key={driver.name}
               name={driver.name}
-              profileType="driver"
-              imageSrc={imageSrc}
-              fallbackImageSrc={defaultImageSrc}
               backgroundColor={TEAM_COLORS[canonicalTeam(driver.team)] ?? "#9aa0a6"}
-              photoEditable={Boolean(profilePhotos.owner)}
-              hasCustomPhoto={Boolean(customImageSrc)}
-              photoBusy={profilePhotos.isSaving}
-              onPhotoUpload={(file) => profilePhotos.upload("driver", driver.name, file)}
-              onPhotoRemove={
-                customImageSrc ? () => profilePhotos.remove("driver", driver.name) : undefined
-              }
               selected={compareMode ? isSelected : undefined}
               disabled={selectionLimitReached}
               ariaLabel={
@@ -160,18 +130,11 @@ export function DriverProfileTiles({
                   ? `${isSelected ? "Remove" : "Select"} ${driver.name} for comparison`
                   : `Open ${driver.name} profile`
               }
-              onClick={() =>
-                compareMode ? toggleDriverSelection(driver.name) : onSelect({ ...driver, imageSrc })
-              }
+              onClick={() => (compareMode ? toggleDriverSelection(driver.name) : onSelect(driver))}
             />
           );
         })}
       </div>
-      {profilePhotos.error && (
-        <p role="alert" className="mt-3 text-xs text-red-400">
-          Could not load or save profile photos: {profilePhotos.error.message}
-        </p>
-      )}
       {comparison && (
         <ProfileCompareDialog
           open={comparison !== null}

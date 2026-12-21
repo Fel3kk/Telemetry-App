@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import "../styles.css";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { applyThemePreference, getSavedThemePreference } from "../lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -135,6 +136,9 @@ function AuthGate({ children }: { children: ReactNode }) {
   const [authed, setAuthed] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   useEffect(() => {
+    applyThemePreference(getSavedThemePreference());
+  }, []);
+  useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
     import("@/lib/supabase")
@@ -191,7 +195,7 @@ function AuthGate({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") window.location.replace("/auth");
     return null;
   }
-  if (authed && path !== "/auth" && path !== "/careers") {
+  if (authed && path !== "/auth" && path !== "/careers" && path !== "/settings") {
     let career: string | null = null;
     try { career = window.localStorage.getItem("f1.career"); } catch {}
     if (!career) {

@@ -50,7 +50,7 @@ describe("race engineering telemetry", () => {
     expect(result.bestBySector.s1?.session).toBe("Q3");
   });
 
-  it("estimates tyre degradation and remaining laps to the measured wear threshold", () => {
+  it("summarizes observed tyre wear and lap-time trends without forecasting tyre life", () => {
     const result = tyreDegradation([
       {
         id: "fp1",
@@ -60,15 +60,15 @@ describe("race engineering telemetry", () => {
           { lap: 1, lap_time: "1:30.000", current_tyre_compound: "Soft", tyre_wear: { FL: 60 } },
           { lap: 2, lap_time: "1:30.100", current_tyre_compound: "Soft", tyre_wear: { FL: 65 } },
           { lap: 3, lap_time: "1:30.200", current_tyre_compound: "Soft", tyre_wear: { FL: 70 } },
+          { lap: 4, lap_time: "1:30.300", current_tyre_compound: "Soft", tyre_wear: { FL: 75 } },
         ],
       },
     ]);
 
     const soft = result.compounds.find((compound) => compound.compound === "Soft");
-    expect(soft?.degradationSecondsPerLap).toBeCloseTo(0.1);
-    expect(soft?.wearPercentPerLap).toBeCloseTo(5);
-    expect(soft?.lapsToThreshold).toBe(2);
-    expect(soft?.atWearThreshold).toBe(false);
+    expect(soft?.lapTimeTrendSecondsPerLap).toBeCloseTo(0.1);
+    expect(soft?.latest).toEqual({ session: "Practice 1", lap: 4, wear: 75 });
+    expect(soft).not.toHaveProperty("lapsToThreshold");
 
     const pitSplit = tyreDegradation([
       {
@@ -78,20 +78,25 @@ describe("race engineering telemetry", () => {
         lap_history: [
           { lap: 1, lap_time: "1:30.000", current_tyre_compound: "Soft", tyre_wear: { FL: 10 } },
           { lap: 2, lap_time: "1:30.100", current_tyre_compound: "Soft", tyre_wear: { FL: 15 } },
+          { lap: 3, lap_time: "1:30.200", current_tyre_compound: "Soft", tyre_wear: { FL: 20 } },
+          { lap: 4, lap_time: "1:30.300", current_tyre_compound: "Soft", tyre_wear: { FL: 25 } },
           {
-            lap: 3,
+            lap: 5,
             lap_time: "1:35.000",
             current_tyre_compound: "Soft",
-            tyre_wear: { FL: 20 },
+            tyre_wear: { FL: 30 },
             pit_status: 1,
           },
-          { lap: 4, lap_time: "1:30.000", current_tyre_compound: "Soft", tyre_wear: { FL: 10 } },
-          { lap: 5, lap_time: "1:30.100", current_tyre_compound: "Soft", tyre_wear: { FL: 15 } },
+          { lap: 6, lap_time: "1:30.000", current_tyre_compound: "Soft", tyre_wear: { FL: 10 } },
+          { lap: 7, lap_time: "1:30.100", current_tyre_compound: "Soft", tyre_wear: { FL: 15 } },
+          { lap: 8, lap_time: "1:30.200", current_tyre_compound: "Soft", tyre_wear: { FL: 20 } },
+          { lap: 9, lap_time: "1:30.300", current_tyre_compound: "Soft", tyre_wear: { FL: 25 } },
         ],
       },
     ]);
     expect(
-      pitSplit.compounds.find((compound) => compound.compound === "Soft")?.degradationSecondsPerLap,
+      pitSplit.compounds.find((compound) => compound.compound === "Soft")
+        ?.lapTimeTrendSecondsPerLap,
     ).toBeCloseTo(0.1);
 
     const threshold = tyreDegradation([
@@ -106,9 +111,9 @@ describe("race engineering telemetry", () => {
         ],
       },
     ]);
-    expect(
-      threshold.compounds.find((compound) => compound.compound === "Soft")?.atWearThreshold,
-    ).toBe(true);
+    const thresholdSoft = threshold.compounds.find((compound) => compound.compound === "Soft");
+    expect(thresholdSoft?.latest?.wear).toBe(80);
+    expect(thresholdSoft).not.toHaveProperty("lapsToThreshold");
   });
 
   it("normalizes lap pace to each session's median fuel load", () => {

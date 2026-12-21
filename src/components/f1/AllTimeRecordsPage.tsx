@@ -164,7 +164,6 @@ export function AllTimeRecordsPage({
       name: driver.name,
       team: driver.team,
       stats: driver.stats,
-      imageSrc: driver.imageSrc,
       titles: driver.titles,
       seasonsActive: driver.seasonsActive,
     });
@@ -460,7 +459,6 @@ export function AllTimeRecordsPage({
               {allTimeDrivers.length ? (
                 <DriverProfileTiles
                   drivers={allTimeDrivers}
-                  teamHistories={teamHistories}
                   onSelect={(driver) => selectDriver(driver, "All-Time Stats")}
                 />
               ) : (
