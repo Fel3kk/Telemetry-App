@@ -596,10 +596,12 @@ export function NativeWeekendViews({
                           <span
                             className={`inline-flex h-7 w-7 items-center justify-center rounded-md font-mono font-black ${
                               index === 0
-                                ? "bg-amber-400/15 text-amber-300"
-                                : index < 3
-                                  ? "bg-primary/15 text-primary"
-                                  : "bg-white/5 text-muted-foreground"
+                                ? "bg-[#FFD700]/15 text-[#FFD700]"
+                                : index === 1
+                                  ? "bg-[#C0C0C0]/15 text-[#C0C0C0]"
+                                  : index === 2
+                                    ? "bg-[#CD7F32]/15 text-[#CD7F32]"
+                                    : "bg-white/5 text-muted-foreground"
                             }`}
                           >
                             {index + 1}
@@ -624,12 +626,14 @@ export function NativeWeekendViews({
                               <span
                                 className={`inline-flex min-w-8 justify-center rounded px-1.5 py-1 font-mono text-[10px] font-bold ${
                                   result === 1
-                                    ? "bg-amber-400/15 text-amber-300"
-                                    : typeof result === "number" && result <= 3
-                                      ? "bg-primary/15 text-primary"
-                                      : result === "DNF"
-                                        ? "bg-red-500/10 text-red-300"
-                                        : "text-muted-foreground"
+                                    ? "bg-[#FFD700]/15 text-[#FFD700]"
+                                    : result === 2
+                                      ? "bg-[#C0C0C0]/15 text-[#C0C0C0]"
+                                      : result === 3
+                                        ? "bg-[#CD7F32]/15 text-[#CD7F32]"
+                                        : result === "DNF"
+                                          ? "bg-red-500/10 text-red-300"
+                                          : "text-muted-foreground"
                                 }`}
                                 title={result === "DNF" ? "Did not finish" : undefined}
                               >
@@ -687,7 +691,19 @@ export function NativeWeekendViews({
                       className="border-t border-border/60 hover:bg-white/[0.025]"
                     >
                       <td className="border-t border-border/60 p-2 text-center font-mono">
-                        {index + 1}
+                        <span
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-md font-black ${
+                            index === 0
+                              ? "bg-[#FFD700]/15 text-[#FFD700]"
+                              : index === 1
+                                ? "bg-[#C0C0C0]/15 text-[#C0C0C0]"
+                                : index === 2
+                                  ? "bg-[#CD7F32]/15 text-[#CD7F32]"
+                                  : "text-muted-foreground"
+                          }`}
+                        >
+                          {index + 1}
+                        </span>
                       </td>
                       <td
                         className="border-t border-border/60 p-2 font-bold"
@@ -1115,7 +1131,13 @@ export function NativeWeekendViews({
                 >
                   <span
                     className={`text-center font-mono text-lg font-black ${
-                      position === 1 ? "text-amber-300" : "text-foreground"
+                      position === 1
+                        ? "text-[#FFD700]"
+                        : position === 2
+                          ? "text-[#C0C0C0]"
+                          : position === 3
+                            ? "text-[#CD7F32]"
+                            : "text-foreground"
                     }`}
                   >
                     P{position}
@@ -2063,10 +2085,12 @@ function ResultTable({
                     <span
                       className={`inline-flex min-w-10 justify-center rounded px-2 py-1 font-mono text-xs font-bold ${
                         position === 1
-                          ? "bg-amber-400/15 text-amber-300"
-                          : position !== null && position <= 3
-                            ? "bg-primary/10 text-primary"
-                            : "text-muted-foreground"
+                          ? "bg-[#FFD700]/15 text-[#FFD700]"
+                          : position === 2
+                            ? "bg-[#C0C0C0]/15 text-[#C0C0C0]"
+                            : position === 3
+                              ? "bg-[#CD7F32]/15 text-[#CD7F32]"
+                              : "text-muted-foreground"
                       }`}
                     >
                       P{position ?? "—"}
@@ -2197,10 +2221,12 @@ function QualifyingResultsTable({
                       <span
                         className={`inline-flex min-w-8 justify-center rounded px-1.5 py-1 font-mono font-black ${
                           pos === 1
-                            ? "bg-amber-400/15 text-amber-300"
-                            : pos !== null && pos <= 3
-                              ? "bg-primary/15 text-primary"
-                              : "text-muted-foreground"
+                            ? "bg-[#FFD700]/15 text-[#FFD700]"
+                            : pos === 2
+                              ? "bg-[#C0C0C0]/15 text-[#C0C0C0]"
+                              : pos === 3
+                                ? "bg-[#CD7F32]/15 text-[#CD7F32]"
+                                : "text-muted-foreground"
                         }`}
                       >
                         {pos ?? "—"}

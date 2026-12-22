@@ -153,7 +153,7 @@ function median(values: number[]) {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-export function aggregateSeasonAiContext(sessions: SeasonAiSession[]) {
+function summarizeSeasonAiContext(sessions: SeasonAiSession[]) {
   const progress: {
     track: string;
     category: string;
@@ -362,11 +362,11 @@ export function aggregateSeasonAiContext(sessions: SeasonAiSession[]) {
           });
           if (deltas.length >= 2) {
             racePaceComparisons.push({
-              track: session.track_name,
-              player: playerName,
-              teammate: rival.name,
-              comparable_laps: deltas.length,
-              player_minus_teammate_median_seconds: Math.round(median(deltas) * 1000) / 1000,
+            track: session.track_name,
+            player: playerName,
+            teammate: rival.name,
+            comparable_laps: deltas.length,
+            player_minus_teammate_median_seconds: Math.round(median(deltas) * 1000) / 1000,
             });
           }
         }
@@ -385,11 +385,25 @@ export function aggregateSeasonAiContext(sessions: SeasonAiSession[]) {
       count: record.count,
       tracks: record.tracks,
     })),
-    biggest_grid_gains: gridGains.sort((a, b) => b.gained - a.gained).slice(0, 10),
-    teammate_qualifying_deltas: teammateQualifying.slice(-12),
+    biggest_grid_gains: gridGains.sort((a, b) => b.gained - a.gained),
+    teammate_qualifying_deltas: teammateQualifying,
     teammate_race_pace_last_four: racePaceComparisons,
     constructor_points: [...constructorPoints.entries()]
       .map(([team, points]) => ({ team, points }))
       .sort((a, b) => b.points - a.points),
   };
+}
+
+export function aggregateSeasonAiContext(sessions: SeasonAiSession[]) {
+  const sessionsBySeason = new Map<number, SeasonAiSession[]>();
+  for (const session of sessions) {
+    const seasonSessions = sessionsBySeason.get(session.season) || [];
+    seasonSessions.push(session);
+    sessionsBySeason.set(session.season, seasonSessions);
+  }
+
+  const seasons = [...sessionsBySeason.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, seasonSessions]) => summarizeSeasonAiContext(seasonSessions));
+  return { season_count: seasons.length, seasons };
 }

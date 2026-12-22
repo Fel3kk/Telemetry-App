@@ -76,7 +76,7 @@ const GROUPS = [
     id: "engineering",
     label: "Race Engineering",
     icon: Wrench,
-    views: ["race-engineering"],
+    views: ["race-engineering", "detailed-telemetry"],
   },
   {
     id: "quali",
@@ -180,6 +180,12 @@ const OPTIONS: Opt[] = [
     icon: ChartLine,
     desc: "Lap times, fuel, ERS, tyre wear + faults",
   },
+  {
+    view: "detailed-telemetry",
+    label: "Detailed Telemetry",
+    icon: Activity,
+    desc: "Throttle, brake, speed, ERS mode, gear and steering through a lap",
+  },
   { view: "data", label: "Laps", icon: ClipboardList, desc: "Per-lap table and stint summary" },
   { view: "practice", label: "Practice", icon: Activity, desc: "Free practice fuel calculator" },
   {
@@ -211,6 +217,7 @@ const ACCENTS: Record<string, string> = {
   compare: "#5ad1ff",
   "race-engineering": "#f59e0b",
   graphs: "#4bf09a",
+  "detailed-telemetry": "#18a9e0",
   data: "#c3c3d0",
   practice: "#ffd15c",
   strategies: "#ff9c4f",
@@ -240,7 +247,11 @@ function TrackPage() {
   const [group, setGroup] = useState<GroupId>("race");
   useEffect(() => {
     const g = localStorage.getItem(GROUP_KEY);
-    if (g && GROUPS.some((x) => x.id === g)) setGroup(g as GroupId);
+    if (g === "detailed") {
+      setGroup("engineering");
+    } else if (g && GROUPS.some((x) => x.id === g)) {
+      setGroup(g as GroupId);
+    }
   }, []);
   const pickGroup = (g: GroupId) => {
     setGroup(g);
@@ -342,8 +353,13 @@ function TrackPage() {
     trackSessions.find((s) => s.race_story) ??
     trackSessions[0];
   const cardPreview = useMemo(() => buildTrackCardPreview(previewSession), [previewSession]);
-  const infoSummary = race?.session_info
-    ? `${race.session_info.track_name ?? canonicalName} · ${race.session_info.total_laps ?? "?"} laps · ${race.session_info.weather ?? ""}`
+  const infoParts = [
+    race?.session_info?.track_name ?? canonicalName,
+    race?.session_info?.total_laps != null ? `${race.session_info.total_laps} laps` : null,
+    race?.session_info?.weather || null,
+  ].filter((value): value is string => Boolean(value));
+  const infoSummary = infoParts.length
+    ? infoParts.join(" · ")
     : `Session data for ${canonicalName}`;
 
   // Guards so an empty initial state can never overwrite stored notes:
@@ -540,10 +556,15 @@ function TrackPage() {
     const byView = new Map(OPTIONS.map((o) => [o.view, o]));
     return order.map((v) => byView.get(v)).filter(Boolean) as Opt[];
   }, [order]);
-  const visibleOptions = orderedOptions.filter((o) =>
-    (GROUPS.find((g) => g.id === group)?.views as readonly string[]).includes(o.view),
+  const activeGroup = GROUPS.find((entry) => entry.id === group) ?? GROUPS[0];
+  const visibleOptions = orderedOptions.filter((option) =>
+    (activeGroup.views as readonly string[]).includes(option.view),
   );
   const useRaceCardGrid = group === "race" && visibleOptions.length === 5;
+  const availableCount = (groupId: GroupId) =>
+    GROUPS.find((entry) => entry.id === groupId)?.views.filter((view) =>
+      orderedOptions.some((option) => option.view === view),
+    ).length ?? 0;
 
   function reorder(from: string, to: string) {
     if (from === to) return;
@@ -564,18 +585,25 @@ function TrackPage() {
         ]}
       />
       <ShellPage>
-        <section className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:items-start">
+        <section className="mb-4 grid gap-3 lg:grid-cols-[38%_62%] lg:items-start">
           <div className="min-w-0">
-            <div className="mb-1.5 flex items-center gap-2.5">
+            <div className="mb-2 flex items-center gap-2.5 border-b border-border/70 pb-2">
               <span className="text-2xl sm:text-3xl">{trackFlag(canonicalName)}</span>
-              <h1 className="min-w-0 text-xl font-black sm:text-2xl">
-                {displayName}
-                {cat && (
-                  <span className="ml-2 text-sm font-bold text-muted-foreground sm:text-base">
-                    {cat}
-                  </span>
+              <div className="min-w-0">
+                {roundIdx >= 0 && (
+                  <div className="font-mono text-[9px] font-bold uppercase tabular-nums text-[#ef3340]">
+                    Round {roundIdx + 1} / Season {seasonN}
+                  </div>
                 )}
-              </h1>
+                <h1 className="truncate text-lg font-black uppercase tracking-tight sm:text-xl">
+                  {displayName}
+                  {cat && (
+                    <span className="ml-2 text-xs font-bold normal-case tracking-normal text-muted-foreground">
+                      {cat}
+                    </span>
+                  )}
+                </h1>
+              </div>
             </div>
             {hasTrackNavigation && (
               <div
@@ -650,8 +678,8 @@ function TrackPage() {
               }}
             />
           </div>
-          <div className={"min-w-0 " + (hasTrackNavigation ? "lg:mt-[2.625rem]" : "")}>
-            <section className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+          <div className="min-w-0">
+            <section className="overflow-hidden rounded-md border border-border/70 bg-card/40">
               <div className="flex min-w-0 items-center justify-between gap-3 px-3 py-2.5">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
                   <FileText size={17} strokeWidth={1.8} aria-hidden="true" />
@@ -739,9 +767,8 @@ function TrackPage() {
           </div>
         </section>
 
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-white/70">
-            <span className="h-3.5 w-[3px] rounded-full bg-red-500" />
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-xs font-black uppercase tracking-[0.14em] text-foreground/80">
             Sections
           </h2>
           <div className="flex items-center gap-2">
@@ -791,12 +818,13 @@ function TrackPage() {
                   title={g.label}
                   onClick={() => pickGroup(g.id)}
                   className={
-                    "flex min-h-12 min-w-[156px] items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition sm:min-w-0 " +
+                    "relative flex min-h-10 min-w-[156px] items-center justify-between gap-2 rounded-sm border-b px-3 py-2 text-left transition sm:min-w-0 " +
                     (active
-                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                      : "border-border/70 bg-card/40 text-muted-foreground hover:bg-card/80 hover:text-foreground")
+                      ? "border-[#ef3340] bg-[#151923] text-foreground"
+                      : "border-border bg-[#0F1219] text-muted-foreground hover:border-[#333A48] hover:bg-[#151923] hover:text-foreground")
                   }
                 >
+                  {active && <span className="absolute inset-y-0 left-0 w-[2px] bg-[#ef3340]" />}
                   <span className="flex min-w-0 items-center gap-2">
                     <Icon
                       size={16}
@@ -808,13 +836,13 @@ function TrackPage() {
                   </span>
                   <span
                     className={
-                      "rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums " +
+                      "rounded-sm border border-border px-1.5 py-0.5 font-mono text-[10px] tabular-nums " +
                       (active
-                        ? "bg-primary-foreground/15 text-primary-foreground"
-                        : "bg-background/70 text-muted-foreground")
+                        ? "bg-[#080A0F] text-foreground"
+                        : "bg-[#080A0F]/60 text-muted-foreground")
                     }
                   >
-                    {g.views.length}
+                    {availableCount(g.id)}
                   </span>
                 </button>
               );
@@ -832,7 +860,7 @@ function TrackPage() {
             const accent = ACCENTS[o.view] ?? "#ef3340";
             const Icon = o.icon;
             const raceCardSpan = useRaceCardGrid
-              ? index < 2
+              ? o.view === "race-story" || o.view === "ai-debrief"
                 ? "lg:col-span-3"
                 : "lg:col-span-2"
               : "";
@@ -884,7 +912,7 @@ function TrackPage() {
                   }}
                   style={{ ["--accent" as any]: accent }}
                   className={
-                    "group relative flex h-full w-full items-start gap-3 overflow-hidden rounded-xl border border-border/70 bg-card/50 p-3 pl-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[color:var(--accent)] hover:bg-card hover:shadow-[0_10px_28px_-10px_var(--accent)] " +
+                    "group relative flex h-full w-full items-start gap-3 overflow-hidden rounded-md border border-border/70 bg-[#0F1219] p-3 pl-4 transition duration-150 hover:border-[#333A48] hover:bg-[#151923] " +
                     (customizingLayout ? "cursor-grab active:cursor-grabbing" : "")
                   }
                 >
@@ -893,7 +921,7 @@ function TrackPage() {
                     style={{ background: accent }}
                   />
                   <span
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg transition group-hover:scale-105"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-sm"
                     style={{
                       background: `color-mix(in oklab, ${accent} 14%, transparent)`,
                       boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${accent} 28%, transparent)`,
@@ -1195,14 +1223,46 @@ function UploadedSessions({
       return;
     setBusy(s.id);
     setError(null);
+    const { data: archive, error: archiveLookupError } = await supabase
+      .from("telemetry_channel_archives")
+      .select("object_path")
+      .eq("session_id", s.id)
+      .maybeSingle();
+    if (archiveLookupError) {
+      setBusy(null);
+      setError(archiveLookupError.message);
+      return;
+    }
     const { error } = await supabase.from("telemetry_sessions").delete().eq("id", s.id);
     setBusy(null);
     if (error) setError(error.message);
-    else onDeleted(s.id);
+    else {
+      onDeleted(s.id);
+      if (archive?.object_path) {
+        try {
+          const { error: archiveRemovalError } = await supabase.storage
+            .from("telemetry-channel-archives")
+            .remove([archive.object_path]);
+          if (archiveRemovalError) throw archiveRemovalError;
+        } catch (archiveRemovalError) {
+          console.error(
+            "Could not remove detailed telemetry for a deleted session.",
+            archiveRemovalError,
+          );
+          const message =
+            archiveRemovalError instanceof Error
+              ? archiveRemovalError.message
+              : String(archiveRemovalError);
+          setError(
+            `Session deleted, but its detailed telemetry file could not be removed: ${message}`,
+          );
+        }
+      }
+    }
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border/70 bg-card/40">
+    <section className="overflow-hidden rounded-md border border-border/70 bg-card/40">
       <button
         type="button"
         aria-expanded={open}

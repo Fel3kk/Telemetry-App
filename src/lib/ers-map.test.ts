@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { coverage, projectOnLine, segmentSpan, sliceLine, nudge, isMapTap, isValidTrackNote } from "./ers-map";
+import {
+  coverage,
+  ersSegmentsFromTelemetry,
+  ersTelemetrySlotId,
+  projectOnLine,
+  segmentSpan,
+  sliceLine,
+  nudge,
+  isMapTap,
+  isValidTrackNote,
+} from "./ers-map";
 
 // A square on a 1080x608 map scaled so every side has equal real length.
 const h = 0.4;
@@ -12,6 +22,13 @@ const SQUARE = [
 ];
 
 describe("ERS map geometry", () => {
+  it("uses a stable slot identity for the same telemetry session, driver, and lap", () => {
+    const first = ersTelemetrySlotId("race", "session-123", 4, 8);
+    expect(ersTelemetrySlotId("race", "session-123", 4, 8)).toBe(first);
+    expect(ersTelemetrySlotId("quali", "session-123", 4, 8)).not.toBe(first);
+    expect(ersTelemetrySlotId("race", "session-123", 4, 9)).not.toBe(first);
+  });
+
   it("does not paint when a finger scrolls across the map", () => {
     expect(isMapTap({ x: 100, y: 100 }, { x: 104, y: 103 })).toBe(true);
     expect(isMapTap({ x: 100, y: 100 }, { x: 100, y: 140 })).toBe(false);
@@ -19,6 +36,70 @@ describe("ERS map geometry", () => {
   it("measures a segment that wraps past the finish line", () => {
     expect(segmentSpan(0.9, 0.1)).toBeCloseTo(0.2, 6);
     expect(segmentSpan(0.2, 0.5)).toBeCloseTo(0.3, 6);
+    expect(segmentSpan(0, 1)).toBe(1);
+  });
+
+  it("converts telemetry modes to distance-aligned sections and joins across the finish", () => {
+    const segments = ersSegmentsFromTelemetry({
+      timeSeconds: [0, 10, 20, 30, 40, 50, 60, 70, 80],
+      speedsKmph: Array(9).fill(202.5),
+      modes: [1, 2, 2, 2, 2, 2, 2, 1, 1],
+      lapTimeSeconds: 80,
+      trackLengthM: 4500,
+    });
+
+    expect(segments).toHaveLength(2);
+    expect(segments.find((segment) => segment.mode === 1)).toMatchObject({
+      start: expect.any(Number),
+      end: expect.any(Number),
+    });
+    const wrapping = segments.find((segment) => segment.mode === 1);
+    expect(wrapping?.start).toBeGreaterThan(0.8);
+    expect(wrapping?.end).toBeLessThan(0.2);
+    expect(segmentSpan(wrapping!.start, wrapping!.end)).toBeGreaterThan(0.2);
+  });
+
+  it("covers a full lap when the ERS mode never changes", () => {
+    const segments = ersSegmentsFromTelemetry({
+      timeSeconds: [0, 40, 80],
+      speedsKmph: [202.5, 202.5, 202.5],
+      modes: [0, 0, 0],
+      lapTimeSeconds: 80,
+      trackLengthM: 4500,
+    });
+
+    expect(segments).toEqual([{ mode: 0, start: 0, end: 1 }]);
+    expect(segmentSpan(segments[0]!.start, segments[0]!.end)).toBe(1);
+    const fullLap = segments[0]!;
+    expect(
+      coverage([
+        { id: "full", colorId: "mode-0", start: fullLap.start, end: fullLap.end },
+      ])["mode-0"],
+    ).toBeCloseTo(1, 12);
+  });
+
+  it("rejects telemetry whose distance does not match the track", () => {
+    expect(() =>
+      ersSegmentsFromTelemetry({
+        timeSeconds: [0, 40, 80],
+        speedsKmph: [100, 100, 100],
+        modes: [0, 1, 1],
+        lapTimeSeconds: 80,
+        trackLengthM: 4500,
+      }),
+    ).toThrow("does not match this track");
+  });
+
+  it("accepts repeated millisecond timestamps as zero-distance samples", () => {
+    expect(() =>
+      ersSegmentsFromTelemetry({
+        timeSeconds: [0, 0, 10, 10, 20, 20],
+        speedsKmph: [216, 216, 216, 216, 216, 216],
+        modes: [0, 1, 1, 2, 2, 0],
+        lapTimeSeconds: 20,
+        trackLengthM: 1200,
+      }),
+    ).not.toThrow();
   });
 
   it("snaps a tap onto the racing line and reports lap progress", () => {

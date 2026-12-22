@@ -170,7 +170,7 @@ function TitlePage() {
 
         {standings.length > 0 && (
           <>
-            <SeasonAiAnalyst season={seasonN} career={career} />
+            <SeasonAiAnalyst career={career} />
             <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <HeroStat
                 label="Leader"

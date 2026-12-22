@@ -1,7 +1,12 @@
-import { pointOnLine, type Point, type ReplayDriver } from "./quali-simulation";
+import {
+  pointOnLine,
+  type Point,
+  type RecordedSpeedTrace,
+  type ReplayDriver,
+} from "./quali-simulation";
 import { smoothRacingLine } from "./line-smooth";
 
-export const PROFILE_VERSION = 6;
+export const PROFILE_VERSION = 7;
 const G = 9.80665;
 const COUNT = 120;
 const MAX_CORNER_SPEED = 290 / 3.6;
@@ -24,6 +29,7 @@ export type SpeedProfile = {
   caps: number[];
   corners: number[];
   distance: number;
+  source: "physics" | "telemetry";
 };
 
 // Physical circuit lengths; unlisted/modded layouts use an explicitly estimated scale.
@@ -54,6 +60,117 @@ const LENGTHS: Record<string, number> = {
   zandvoort: 4259,
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+
+/** Maps speed-only samples to normalized line progress by integrating distance. */
+export function createRecordedSpeedTrace({
+  timeSeconds,
+  speedsKmph,
+  lapSeconds,
+  trackLengthM,
+  lapNumber,
+  sessionUid,
+}: {
+  timeSeconds: number[];
+  speedsKmph: number[];
+  lapSeconds: number;
+  trackLengthM: number;
+  lapNumber: number;
+  sessionUid: string;
+}): RecordedSpeedTrace | null {
+  if (
+    timeSeconds.length < 3 ||
+    timeSeconds.length !== speedsKmph.length ||
+    !Number.isFinite(lapSeconds) ||
+    lapSeconds <= 0 ||
+    !Number.isFinite(trackLengthM) ||
+    trackLengthM < 1000 ||
+    trackLengthM > 15000 ||
+    !Number.isInteger(lapNumber) ||
+    lapNumber < 1 ||
+    !sessionUid
+  ) {
+    return null;
+  }
+
+  const firstTime = timeSeconds[0]!;
+  const duration = timeSeconds.at(-1)! - firstTime;
+  if (Math.abs(duration - lapSeconds) > Math.max(0.25, lapSeconds * 0.005)) return null;
+
+  const cumulativeDistance = [0];
+  for (let i = 0; i < timeSeconds.length; i++) {
+    const time = timeSeconds[i]!;
+    const speed = speedsKmph[i]!;
+    if (
+      !Number.isFinite(time) ||
+      !Number.isFinite(speed) ||
+      speed < 0 ||
+      speed > 420 ||
+      (i > 0 && time <= timeSeconds[i - 1]!)
+    ) {
+      return null;
+    }
+    if (i > 0) {
+      const elapsed = time - timeSeconds[i - 1]!;
+      const distance =
+        ((speed + speedsKmph[i - 1]!) / 2 / 3.6) * elapsed;
+      cumulativeDistance.push(cumulativeDistance[i - 1]! + distance);
+    }
+  }
+
+  const integratedDistance = cumulativeDistance.at(-1)!;
+  if (
+    integratedDistance < trackLengthM * 0.65 ||
+    integratedDistance > trackLengthM * 1.35
+  ) {
+    return null;
+  }
+
+  const times = new Array<number>(COUNT + 1);
+  const speeds = new Array<number>(COUNT);
+  const timeScale = lapSeconds / duration;
+  let segment = 0;
+  for (let index = 0; index <= COUNT; index++) {
+    if (index === COUNT) {
+      times[index] = lapSeconds;
+      continue;
+    }
+    if (index === 0) {
+      times[index] = 0;
+      speeds[index] = speedsKmph[0]!;
+      continue;
+    }
+
+    const targetDistance = (integratedDistance * index) / COUNT;
+    while (
+      segment < timeSeconds.length - 2 &&
+      cumulativeDistance[segment + 1]! < targetDistance
+    ) {
+      segment++;
+    }
+    while (
+      segment < timeSeconds.length - 2 &&
+      cumulativeDistance[segment + 1]! <= cumulativeDistance[segment]!
+    ) {
+      segment++;
+    }
+    const segmentDistance = cumulativeDistance[segment + 1]! - cumulativeDistance[segment]!;
+    if (segmentDistance <= 0) return null;
+    const fraction = clamp(
+      (targetDistance - cumulativeDistance[segment]!) / segmentDistance,
+      0,
+      1,
+    );
+    const sampleTime =
+      timeSeconds[segment]! +
+      (timeSeconds[segment + 1]! - timeSeconds[segment]!) * fraction;
+    times[index] = (sampleTime - firstTime) * timeScale;
+    speeds[index] =
+      speedsKmph[segment]! + (speedsKmph[segment + 1]! - speedsKmph[segment]!) * fraction;
+  }
+
+  if (times.some((time, index) => index > 0 && time <= times[index - 1]!)) return null;
+  return { sessionUid, lapNumber, trackLengthM, times, speeds };
+}
 
 /** Analyze a derived curve only; never rewrite the shared calibrated line. */
 export function estimateCornerRadii(line: Point[], distance: number): number[] {
@@ -101,7 +218,26 @@ export function cornerSpeedCap(radius: number, topSpeed: number): number {
   );
 }
 
-/** Geometry and dynamics are estimates, not movement telemetry measured by the upload. */
+function findCorners(radii: number[], caps: number[]): number[] {
+  const candidates = caps
+    .map((cap, i) => ({ cap, i }))
+    .filter(
+      ({ cap, i }) =>
+        radii[i] <= 1050 &&
+        cap <= caps[(i + COUNT - 1) % COUNT] &&
+        cap < caps[(i + 1) % COUNT] &&
+        cap < 285 / 3.6,
+    )
+    .sort((a, b) => a.cap - b.cap);
+  const corners: number[] = [];
+  for (const { i } of candidates) {
+    if (corners.every((j) => Math.min(Math.abs(i - j), COUNT - Math.abs(i - j)) >= 3))
+      corners.push(i);
+  }
+  return corners.sort((a, b) => a - b);
+}
+
+/** Uses recorded lap speed when available; otherwise estimates it from geometry and dynamics. */
 export function solveSpeedProfile(
   line: Point[],
   driver: ReplayDriver,
@@ -120,10 +256,36 @@ export function solveSpeedProfile(
   );
   const perimeter = rawLengths.reduce((a, b) => a + b, 0);
   if (perimeter < 1e-6) throw new Error("The racing line has no usable length.");
-  const distance = LENGTHS[track.replace(/_reverse$/, "")] ?? (driver.lap * 210) / 3.6;
+  const recordedTrace = driver.recordedSpeedTrace;
+  if (
+    recordedTrace &&
+    (recordedTrace.times.length !== COUNT + 1 ||
+      recordedTrace.speeds.length !== COUNT ||
+      Math.abs(recordedTrace.times[0]!) > 1e-6 ||
+      Math.abs(recordedTrace.times[COUNT]! - driver.lap) > 0.01 ||
+      recordedTrace.times.some(
+        (time, i) =>
+          !Number.isFinite(time) || (i > 0 && time <= recordedTrace.times[i - 1]!),
+      ) ||
+      recordedTrace.speeds.some(
+        (speed) => !Number.isFinite(speed) || speed < 0 || speed > 420,
+      ) ||
+      !Number.isFinite(recordedTrace.trackLengthM) ||
+      recordedTrace.trackLengthM < 1000 ||
+      recordedTrace.trackLengthM > 15000)
+  ) {
+    throw new Error("The recorded telemetry speed profile is invalid.");
+  }
+  const distance =
+    recordedTrace?.trackLengthM ??
+    LENGTHS[track.replace(/_reverse$/, "")] ??
+    (driver.lap * 210) / 3.6;
   const scale = distance / perimeter;
   const lengths = rawLengths.map((n) => n * scale);
   const radii = estimateCornerRadii(line, distance);
+  const recorded = recordedTrace
+    ? Math.max(...recordedTrace.speeds)
+    : driver.topSpeedKmph;
   let longestStraight = 0;
   let straightRun = 0;
   for (let i = 0; i < COUNT * 2; i++) {
@@ -135,12 +297,26 @@ export function solveSpeedProfile(
     }
   }
   // Session peaks constrain the estimate; they do not measure speed at each corner.
-  const recorded = driver.topSpeedKmph;
   const topSpeed =
     (typeof recorded === "number" && Number.isFinite(recorded) && recorded >= 100 && recorded <= 420
       ? recorded
       : 315 + 30 * clamp(longestStraight / 1000, 0, 1)) / 3.6;
   const caps = radii.map((radius) => cornerSpeedCap(radius, topSpeed));
+  const corners = findCorners(radii, caps);
+  if (recordedTrace) {
+    return {
+      version: PROFILE_VERSION,
+      lap: driver.lap,
+      times: [...recordedTrace.times],
+      speeds: [...recordedTrace.speeds],
+      points,
+      radii,
+      caps: caps.map((n) => n * 3.6),
+      corners,
+      distance,
+      source: "telemetry",
+    };
+  }
   const buildSpeeds = (cornerFactor: number) => {
     const velocity = caps.map((cap, i) =>
       radii[i] > 1200 ? topSpeed : clamp(cap * cornerFactor, MIN_CORNER_SPEED, topSpeed),
@@ -199,21 +375,6 @@ export function solveSpeedProfile(
   times[COUNT] = driver.lap;
   const lap = driver.lap;
   const speeds = velocity.map((value) => value * 3.6);
-  const candidates = caps
-    .map((cap, i) => ({ cap, i }))
-    .filter(
-      ({ cap, i }) =>
-        radii[i] <= 1050 &&
-        cap <= caps[(i + COUNT - 1) % COUNT] &&
-        cap < caps[(i + 1) % COUNT] &&
-        cap < 285 / 3.6,
-    )
-    .sort((a, b) => a.cap - b.cap);
-  const corners: number[] = [];
-  for (const { i } of candidates) {
-    if (corners.every((j) => Math.min(Math.abs(i - j), COUNT - Math.abs(i - j)) >= 3))
-      corners.push(i);
-  }
   return {
     version: PROFILE_VERSION,
     lap,
@@ -222,8 +383,9 @@ export function solveSpeedProfile(
     points,
     radii,
     caps: caps.map((n) => n * 3.6),
-    corners: corners.sort((a, b) => a - b),
+    corners,
     distance,
+    source: "physics",
   };
 }
 
@@ -233,6 +395,9 @@ export function progressAtTime(profile: SpeedProfile, elapsed: number): number {
   while (i < COUNT - 1 && profile.times[i + 1] <= t) i++;
   const dt = profile.times[i + 1] - profile.times[i];
   const timeFraction = clamp((t - profile.times[i]) / dt, 0, 1);
+  if (profile.source === "telemetry") {
+    return t >= profile.lap ? 1 : (i + timeFraction) / COUNT;
+  }
   const startSpeed = profile.speeds[i];
   const endSpeed = profile.speeds[(i + 1) % COUNT];
   const meanSpeed = (startSpeed + endSpeed) / 2;
@@ -245,6 +410,12 @@ export function timeAtProgress(profile: SpeedProfile, progress: number): number 
   const p = clamp(progress, 0, 1) * COUNT;
   const i = Math.min(COUNT - 1, Math.floor(p));
   const distanceFraction = p - i;
+  if (profile.source === "telemetry") {
+    return (
+      profile.times[i] +
+      (profile.times[i + 1] - profile.times[i]) * distanceFraction
+    );
+  }
   const startSpeed = profile.speeds[i];
   const endSpeed = profile.speeds[(i + 1) % COUNT];
   const meanSpeed = (startSpeed + endSpeed) / 2;
@@ -260,6 +431,21 @@ export function timeAtProgress(profile: SpeedProfile, progress: number): number 
 
 /** Estimated speed shown beside each dot during playback and scrubbing. */
 export function speedAtTime(profile: SpeedProfile, elapsed: number): number {
+  if (profile.source === "telemetry") {
+    const time = clamp(elapsed, 0, profile.lap);
+    if (time >= profile.lap) return profile.speeds[0]!;
+    let index = 0;
+    while (index < COUNT - 1 && profile.times[index + 1]! <= time) index++;
+    const fraction = clamp(
+      (time - profile.times[index]!) /
+        (profile.times[index + 1]! - profile.times[index]!),
+      0,
+      1,
+    );
+    const start = profile.speeds[index]!;
+    const end = profile.speeds[(index + 1) % COUNT]!;
+    return start + (end - start) * fraction;
+  }
   const progress = progressAtTime(profile, elapsed) * COUNT;
   const index = Math.min(COUNT - 1, Math.floor(progress));
   const fraction = progress - index;
@@ -272,6 +458,72 @@ export function speedAtTime(profile: SpeedProfile, elapsed: number): number {
 export function liveDelta(elapsed: number, player: SpeedProfile, rival: SpeedProfile): number {
   const progress = Math.min(progressAtTime(player, elapsed), progressAtTime(rival, elapsed));
   return timeAtProgress(player, progress) - timeAtProgress(rival, progress);
+}
+
+function timeAtLoopedProgress(profile: SpeedProfile, progress: number): number {
+  const laps = Math.floor(progress);
+  return laps * profile.lap + timeAtProgress(profile, progress - laps);
+}
+
+export type CornerTimeDelta = { corner: number; deltaSeconds: number };
+
+/** Positive deltas mean the player takes longer than the rival through a curved section. */
+export function cornerTimeDeltas(
+  player: SpeedProfile,
+  rival: SpeedProfile,
+): CornerTimeDelta[] {
+  const corners = player.corners;
+  if (
+    !corners.length ||
+    player.radii.length !== COUNT ||
+    rival.radii.length !== COUNT ||
+    player.distance <= 0 ||
+    rival.distance <= 0
+  ) {
+    return [];
+  }
+  const maxSteps = Math.max(
+    2,
+    Math.min(Math.floor(COUNT / 6), Math.ceil(500 / (player.distance / COUNT))),
+  );
+  return corners.map((corner, index) => {
+    const radius = player.radii[corner]!;
+    const threshold = Math.min(1200, Math.max(radius + 120, radius * 1.6));
+    const previousCorner = corners[(index + corners.length - 1) % corners.length]!;
+    const nextCorner = corners[(index + 1) % corners.length]!;
+    const maxBack =
+      corners.length === 1
+        ? maxSteps
+        : Math.max(1, Math.floor(((corner - previousCorner + COUNT) % COUNT) / 2));
+    const maxForward =
+      corners.length === 1
+        ? maxSteps
+        : Math.max(1, Math.floor(((nextCorner - corner + COUNT) % COUNT) / 2));
+    let before = 0;
+    while (
+      before < Math.min(maxSteps, maxBack) &&
+      player.radii[(corner - before - 1 + COUNT) % COUNT]! <= threshold
+    ) {
+      before++;
+    }
+    let after = 0;
+    while (
+      after < Math.min(maxSteps, maxForward) &&
+      player.radii[(corner + after + 1) % COUNT]! <= threshold
+    ) {
+      after++;
+    }
+
+    const entryProgress = (corner - before) / COUNT;
+    const exitProgress = (corner + after + 1) / COUNT;
+    const playerDuration =
+      timeAtLoopedProgress(player, exitProgress) -
+      timeAtLoopedProgress(player, entryProgress);
+    const rivalDuration =
+      timeAtLoopedProgress(rival, exitProgress) -
+      timeAtLoopedProgress(rival, entryProgress);
+    return { corner, deltaSeconds: playerDuration - rivalDuration };
+  });
 }
 
 export function relativeSpeedMapColor(speed: number, min: number, max: number): string {
@@ -293,7 +545,14 @@ export function simulationFingerprint(
   const text = JSON.stringify([
     PROFILE_VERSION,
     line,
-    drivers.map((d) => [d.name, d.lap, d.sectors, d.topSpeedKmph, d.speedSource]),
+    drivers.map((d) => [
+      d.name,
+      d.lap,
+      d.sectors,
+      d.topSpeedKmph,
+      d.speedSource,
+      d.recordedSpeedTrace,
+    ]),
   ]);
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);

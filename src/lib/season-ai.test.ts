@@ -51,7 +51,7 @@ describe("aggregateSeasonAiContext", () => {
       ],
     };
 
-    const summary = aggregateSeasonAiContext([qualifying, race]);
+    const summary = aggregateSeasonAiContext([qualifying, race]).seasons[0]!;
 
     expect(summary.player_points_progression).toEqual([
       {
@@ -103,8 +103,27 @@ describe("aggregateSeasonAiContext", () => {
         lap_history: [],
         other_driver_lap_histories: [],
       },
-    ]);
+    ]).seasons[0]!;
 
     expect(summary.teammate_race_pace_last_four).toEqual([]);
+  });
+
+  it("keeps season totals and progression separate across seasons", () => {
+    const summary = aggregateSeasonAiContext([
+      race,
+      { ...race, season: 2027, track_name: "Monaco" },
+    ]);
+
+    expect(summary.season_count).toBe(2);
+    expect(
+      summary.seasons.map(({ season, session_count, player_points_progression }) => ({
+        season,
+        session_count,
+        final_points: player_points_progression.at(-1)?.cumulative_points,
+      })),
+    ).toEqual([
+      { season: 2026, session_count: 1, final_points: 18 },
+      { season: 2027, session_count: 1, final_points: 18 },
+    ]);
   });
 });

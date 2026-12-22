@@ -12,7 +12,6 @@ const attachToken = createMiddleware({ type: "function" }).client(async ({ next 
 });
 
 const Input = z.object({
-  season: z.number().int().min(1).max(99),
   career: z
     .string()
     .regex(/^(driver|team)-[1-3]$/)

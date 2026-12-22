@@ -6,6 +6,10 @@ type UploadProgress = {
   title: string;
   files: { name: string; status: string; msg: string }[];
 };
+export type UploadedTelemetryReference = {
+  session_id: string | null;
+  session_uid: string | null;
+};
 
 export function AnalyzerView({
   season,
@@ -21,7 +25,7 @@ export function AnalyzerView({
   track?: string;
   view: string;
   cat?: string;
-  onSessionsUpdated?: (reason: string) => void;
+  onSessionsUpdated?: (reason: string, sessions?: UploadedTelemetryReference[]) => void;
   uploadFiles?: File[];
   uploadBatchId?: number;
   onUploadProgress?: (progress: UploadProgress | null) => void;
@@ -87,8 +91,22 @@ export function AnalyzerView({
             setLoading(false);
             setError(message.status === "error");
           }
-          if (message.type === "f1-sessions-updated")
-            onSessionsUpdated?.(message.reason ?? "upload");
+          if (message.type === "f1-sessions-updated") {
+            const sessions = Array.isArray(message.sessions)
+              ? message.sessions.flatMap((session): UploadedTelemetryReference[] => {
+                  if (typeof session !== "object" || session === null) return [];
+                  const record = session as Record<string, unknown>;
+                  return [
+                    {
+                      session_id: typeof record.session_id === "string" ? record.session_id : null,
+                      session_uid:
+                        typeof record.session_uid === "string" ? record.session_uid : null,
+                    },
+                  ];
+                })
+              : [];
+            onSessionsUpdated?.(message.reason ?? "upload", sessions);
+          }
           if (message.type === "f1-upload-progress") onUploadProgress?.(message.progress ?? null);
         });
         chartModule.Chart.register(...chartModule.registerables);

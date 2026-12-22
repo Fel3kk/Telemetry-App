@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  cornerTimeDeltas,
   cornerSpeedCap,
+  createRecordedSpeedTrace,
   estimateCornerRadii,
   liveDelta,
+  PROFILE_VERSION,
   progressAtTime,
   simulationFingerprint,
   solveSpeedProfile,
   speedAtTime,
   timeAtProgress,
+  type SpeedProfile,
 } from "./quali-physics";
 import { sharedRacingLine } from "./racing-lines";
 
@@ -164,6 +168,71 @@ describe("qualifying physics", () => {
     expect(highDownforce.lap).toBeCloseTo(69.232, 2);
     expect(progressAtTime(lowDrag, 30)).not.toBeCloseTo(progressAtTime(highDownforce, 30), 5);
   });
+  it("resamples recorded PNGT speed by integrated distance and replays its timing", () => {
+    const trace = createRecordedSpeedTrace({
+      timeSeconds: [10, 45, 80],
+      speedsKmph: [216, 216, 216],
+      lapSeconds: 70,
+      trackLengthM: 4200,
+      lapNumber: 3,
+      sessionUid: "session-uid",
+    });
+    expect(trace).not.toBeNull();
+    if (!trace) throw new Error("Expected a valid recorded speed trace.");
+    expect(trace.times).toHaveLength(121);
+    expect(trace.times[0]).toBe(0);
+    expect(trace.times[120]).toBe(70);
+    expect(trace.speeds).toHaveLength(120);
+    expect(trace.speeds.every((speed) => speed === 216)).toBe(true);
+
+    const profile = solveSpeedProfile(
+      line,
+      { ...driver, lap: 70, recordedSpeedTrace: trace },
+      "zandvoort",
+    );
+    expect(profile.source).toBe("telemetry");
+    expect(profile.distance).toBe(4200);
+    expect(progressAtTime(profile, 35)).toBeCloseTo(0.5, 6);
+    expect(timeAtProgress(profile, 0.5)).toBeCloseTo(35, 6);
+    expect(speedAtTime(profile, 35)).toBeCloseTo(216, 6);
+  });
+  it("rejects recorded speed that disagrees with lap time or track distance", () => {
+    const input = {
+      timeSeconds: [0, 35, 70],
+      speedsKmph: [216, 216, 216],
+      lapSeconds: 70,
+      trackLengthM: 4200,
+      lapNumber: 1,
+      sessionUid: "session-uid",
+    };
+    expect(createRecordedSpeedTrace({ ...input, lapSeconds: 80 })).toBeNull();
+    expect(createRecordedSpeedTrace({ ...input, trackLengthM: 9000 })).toBeNull();
+  });
+  it("reports time lost through curvature-defined corner windows", () => {
+    const radii = Array.from({ length: 120 }, (_, i) =>
+      i >= 28 && i <= 32 ? 100 : 1500,
+    );
+    const base: SpeedProfile = {
+      version: PROFILE_VERSION,
+      lap: 120,
+      times: Array.from({ length: 121 }, (_, i) => i),
+      speeds: Array(120).fill(100),
+      points: Array.from({ length: 120 }, () => ({ x: 0.5, y: 0.5 })),
+      radii,
+      caps: Array(120).fill(200),
+      corners: [30],
+      distance: 12000,
+      source: "physics",
+    };
+    const slower = {
+      ...base,
+      lap: 120.5,
+      times: Array.from({ length: 121 }, (_, i) => i + (i >= 33 ? 0.5 : 0)),
+    };
+    expect(cornerTimeDeltas(slower, base)).toEqual([
+      { corner: 30, deltaSeconds: 0.5 },
+    ]);
+  });
   it("reports live speed and same-point delta throughout playback", () => {
     const player = solveSpeedProfile(
       sharedRacingLine("zandvoort"),
@@ -199,6 +268,42 @@ describe("qualifying physics", () => {
         { ...driver, topSpeedKmph: 341.3, speedSource: "speed-trap" },
       ]),
     );
+    const trace = createRecordedSpeedTrace({
+      timeSeconds: [0, 35, 70],
+      speedsKmph: [216, 216, 216],
+      lapSeconds: 70,
+      trackLengthM: 4200,
+      lapNumber: 3,
+      sessionUid: "session-uid",
+    });
+    if (!trace) throw new Error("Expected a valid recorded speed trace.");
+    const traced = simulationFingerprint("zandvoort", "q3", line, [
+      { ...driver, lap: 70, recordedSpeedTrace: trace },
+    ]);
+    expect(traced).not.toBe(original);
+    expect(
+      simulationFingerprint("zandvoort", "q3", line, [
+        {
+          ...driver,
+          lap: 70,
+          recordedSpeedTrace: { ...trace, sessionUid: "another-session" },
+        },
+      ]),
+    ).not.toBe(traced);
+    expect(
+      simulationFingerprint("zandvoort", "q3", line, [
+        {
+          ...driver,
+          lap: 70,
+          recordedSpeedTrace: {
+            ...trace,
+            speeds: trace.speeds.map((speed, index) =>
+              index === 60 ? speed - 1 : speed,
+            ),
+          },
+        },
+      ]),
+    ).not.toBe(traced);
   });
   it("rejects collapsed geometry", () => {
     expect(() =>

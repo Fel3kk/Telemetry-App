@@ -10,6 +10,7 @@ const OWNED_TABLES = [
   "tyre_strategies",
   "track_notes",
   "user_profile_photos",
+  "telemetry_channel_archives",
 ] as const;
 
 async function fetchOwnedRows(
@@ -40,7 +41,7 @@ function jsonFile(value: unknown) {
 
 function safeArchivePath(path: string) {
   if (!path || path.split("/").some((part) => !part || part === "." || part === "..")) {
-    throw new Error("A profile photo has an invalid storage path.");
+    throw new Error("A stored file has an invalid storage path.");
   }
   return path;
 }
@@ -52,8 +53,10 @@ export async function createAccountBackup(scope: ExportScope): Promise<Uint8Arra
   if (!owner) throw new Error("Sign in to export account data.");
 
   const tableNames =
-    scope.type === "career" ? (["telemetry_sessions", "career_slot_names"] as const) : OWNED_TABLES;
-  const tables = await Promise.all(
+    scope.type === "career"
+      ? (["telemetry_sessions", "career_slot_names", "telemetry_channel_archives"] as const)
+      : OWNED_TABLES;
+  const fetchedTables = await Promise.all(
     tableNames.map(
       async (table) =>
         [
@@ -66,6 +69,22 @@ export async function createAccountBackup(scope: ExportScope): Promise<Uint8Arra
         ] as const,
     ),
   );
+  const careerSessionIds =
+    scope.type === "career"
+      ? new Set(
+          (fetchedTables.find(([table]) => table === "telemetry_sessions")?.[1] ?? []).map(
+            (session) => String(session.id),
+          ),
+        )
+      : null;
+  const tables =
+    careerSessionIds === null
+      ? fetchedTables
+      : fetchedTables.map(([table, rows]) =>
+          table === "telemetry_channel_archives"
+            ? ([table, rows.filter((row) => careerSessionIds.has(String(row.session_id)))] as const)
+            : ([table, rows] as const),
+        );
   const files: Record<string, Uint8Array> = {};
   for (const [table, rows] of tables) {
     files[`database/${table}.json`] = jsonFile(rows);
@@ -82,6 +101,25 @@ export async function createAccountBackup(scope: ExportScope): Promise<Uint8Arra
     }
   }
 
+  const telemetryArchives =
+    tables.find(([table]) => table === "telemetry_channel_archives")?.[1] ?? [];
+  for (const archive of telemetryArchives) {
+    const paths = [archive.object_path, archive.player_object_path]
+      .filter((path): path is string => typeof path === "string" && Boolean(path))
+      .map(safeArchivePath);
+    for (const path of paths) {
+      const { data, error } = await supabase.storage
+        .from("telemetry-channel-archives")
+        .download(path);
+      if (error) throw new Error(`Could not export detailed telemetry ${path}: ${error.message}`);
+      if (!data)
+        throw new Error(`Could not export detailed telemetry ${path}: no file was returned.`);
+      files[`storage/telemetry-channel-archives/${path}`] = new Uint8Array(
+        await data.arrayBuffer(),
+      );
+    }
+  }
+
   files["manifest.json"] = jsonFile({
     format: "f1-telemetry-account-backup",
     version: 1,
@@ -90,6 +128,7 @@ export async function createAccountBackup(scope: ExportScope): Promise<Uint8Arra
       scope.type === "career" ? { type: "career", careerSlot: scope.careerSlot } : { type: "all" },
     tables: Object.fromEntries(tables.map(([table, rows]) => [table, rows.length])),
     includesProfilePhotoFiles: scope.type === "all",
+    includesTelemetryChannelArchives: true,
   });
   return new Promise((resolve, reject) => {
     zip(files, { level: 6 }, (error, archive) => {

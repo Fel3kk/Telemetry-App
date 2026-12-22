@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ChartConfiguration, Plugin } from "chart.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ChartConfiguration, ChartDataset, Plugin } from "chart.js";
+import { Link } from "@tanstack/react-router";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { NativeChartCard } from "./NativeChartCard";
 import { averageBounds, pitLinesPlugin, secondsToTime, telemetryStatusPlugin, timeToSeconds } from "@/lib/native-chart-utils";
+import {
+  decodePngtLap,
+  type PngtArchive,
+  type PngtLap,
+} from "@/lib/pngt-telemetry";
 
 const COLORS = ["#4ea0ff", "#ffc847", "#c084fc"];
 const MAX_RIVALS = 3;
@@ -12,7 +19,694 @@ function comparisonDataset(driver: any, laps: number[], label: string, color: st
   return { label: `${driver.name} · ${label}`, data: laps.map((lap) => read(byLap.get(lap))), borderColor: color, backgroundColor: `${color}22`, tension: .4, fill: false, spanGaps: false, borderWidth: 2, pointRadius: 1 };
 }
 
-export function TelemetryGraphs({ session }: { session: any }) {
+type TracePoint = { x: number; y: number };
+type TraceDataset = ChartDataset<"line", TracePoint[]>;
+type TraceHoverValue = { label: string; value: string; color: string };
+type TraceHoverReadout = { chartId: string; time: number; values: TraceHoverValue[] };
+type TraceHoverHandler = (
+  chartId: string,
+  readout: Omit<TraceHoverReadout, "chartId"> | null,
+) => void;
+
+function traceDataset(
+  label: string,
+  values: number[],
+  timeSeconds: number[],
+  color: string,
+  options: Partial<TraceDataset> = {},
+): TraceDataset {
+  return {
+    label,
+    data: values.flatMap((value, index) => {
+      const time = timeSeconds[index];
+      return typeof time === "number" && Number.isFinite(value) && Number.isFinite(time)
+        ? [{ x: time, y: value }]
+        : [];
+    }),
+    borderColor: color,
+    backgroundColor: color,
+    borderWidth: 1.8,
+    pointRadius: 0,
+    pointHitRadius: 8,
+    tension: 0,
+    fill: false,
+    spanGaps: false,
+    ...options,
+  };
+}
+
+function traceChartConfig(
+  datasets: TraceDataset[],
+  minTime: number,
+  maxTime: number,
+  yScale: Record<string, unknown>,
+  extraScales: Record<string, unknown> = {},
+  readout?: {
+    chartId: string;
+    onHover: TraceHoverHandler;
+    formatValue: (value: number) => string;
+  },
+): ChartConfiguration<"line", TracePoint[]> {
+  return {
+    type: "line",
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: "index", intersect: false, axis: "x" },
+      parsing: false,
+      plugins: {
+        legend: { display: true, position: "top", labels: { boxWidth: 12, padding: 10 } },
+        tooltip: readout
+          ? {
+              enabled: false,
+              mode: "index",
+              intersect: false,
+              external: ({ tooltip }) => {
+                const points = tooltip.dataPoints;
+                const firstPoint = points[0];
+                if (tooltip.opacity === 0 || !firstPoint) {
+                  readout.onHover(readout.chartId, null);
+                  return;
+                }
+
+                readout.onHover(readout.chartId, {
+                  time: firstPoint.parsed.x,
+                  values: points.flatMap((point) => {
+                    const value = point.parsed.y;
+                    if (typeof value !== "number" || !Number.isFinite(value)) return [];
+                    const color = point.dataset.borderColor;
+                    return [{
+                      label: point.dataset.label ?? "Signal",
+                      value: readout.formatValue(value),
+                      color: typeof color === "string" ? color : "#e7e7ec",
+                    }];
+                  }),
+                });
+              },
+            }
+          : { mode: "index", intersect: false },
+      },
+      scales: {
+        x: {
+          type: "linear",
+          min: minTime,
+          max: maxTime,
+          title: { display: true, text: "Lap time (s)" },
+          ticks: { maxTicksLimit: 9 },
+          grid: { display: false },
+        },
+        y: {
+          type: "linear",
+          position: "left",
+          grid: { color: "rgba(255,255,255,.08)" },
+          ...yScale,
+        },
+        ...extraScales,
+      },
+    },
+  };
+}
+
+export function DetailedTelemetryTraces({
+  archive,
+  loading,
+  error,
+  season,
+  track,
+  cat,
+  sessionId,
+}: {
+  archive: PngtArchive | null;
+  loading: boolean;
+  error: string | null;
+  season: number;
+  track: string;
+  cat?: string;
+  sessionId: string;
+}) {
+  const [driverIndex, setDriverIndex] = useState<number | null>(null);
+  const [lapNumber, setLapNumber] = useState<number | null>(null);
+  const [comparisonLapNumber, setComparisonLapNumber] = useState<number | null>(null);
+  const [visibleWindow, setVisibleWindow] = useState({ start: 0, end: 1 });
+  const [hoverReadout, setHoverReadout] = useState<TraceHoverReadout | null>(null);
+
+  const reportTraceHover = useCallback<TraceHoverHandler>((chartId, readout) => {
+    setHoverReadout((current) =>
+      readout ? { chartId, ...readout } : current?.chartId === chartId ? null : current,
+    );
+  }, []);
+
+  useEffect(() => {
+    setDriverIndex(null);
+    setLapNumber(null);
+    setComparisonLapNumber(null);
+    setVisibleWindow({ start: 0, end: 1 });
+    setHoverReadout(null);
+  }, [sessionId, archive?.sessionUid]);
+
+  useEffect(() => {
+    setHoverReadout(null);
+  }, [
+    driverIndex,
+    lapNumber,
+    comparisonLapNumber,
+    visibleWindow.start,
+    visibleWindow.end,
+  ]);
+
+  const selectableDrivers =
+    archive?.drivers.filter((entry) => entry.driver_index === archive.playerIndex) ?? [];
+  const driver =
+    selectableDrivers.find((entry) => entry.driver_index === driverIndex) ??
+    selectableDrivers.find((entry) => entry.driver_index === archive?.playerIndex) ??
+    selectableDrivers[0] ??
+    null;
+  const driverLaps = useMemo(
+    () => [...(driver?.laps ?? [])].sort((a, b) => a.lap_number - b.lap_number),
+    [driver],
+  );
+  const lap =
+    driverLaps.find((entry) => entry.lap_number === lapNumber) ??
+    driverLaps.find((entry) => entry.is_good) ??
+    driverLaps[0] ??
+    null;
+  const lapIndex = lap ? driverLaps.findIndex((entry) => entry.lap_number === lap.lap_number) : -1;
+  const comparisonLap =
+    driverLaps.find((entry) => entry.lap_number === comparisonLapNumber) ?? null;
+
+  const decoded = useMemo(() => {
+    if (!archive || !driver || !lap) return { telemetry: null, error: null };
+    try {
+      return {
+        telemetry: decodePngtLap(archive, driver.driver_index, lap.lap_number),
+        error: null,
+      };
+    } catch (decodeError) {
+      return {
+        telemetry: null,
+        error: decodeError instanceof Error ? decodeError.message : String(decodeError),
+      };
+    }
+  }, [archive, driver, lap]);
+  const decodedComparison = useMemo(() => {
+    if (!archive || !driver || !comparisonLap) return { telemetry: null, error: null };
+    try {
+      return {
+        telemetry: decodePngtLap(archive, driver.driver_index, comparisonLap.lap_number),
+        error: null,
+      };
+    } catch (decodeError) {
+      return {
+        telemetry: null,
+        error: decodeError instanceof Error ? decodeError.message : String(decodeError),
+      };
+    }
+  }, [archive, driver, comparisonLap]);
+
+  const telemetry = decoded.telemetry;
+  const comparisonTelemetry = decodedComparison.telemetry;
+  const maxTime = Math.max(
+    telemetry?.timeSeconds.at(-1) ?? 0,
+    comparisonTelemetry?.timeSeconds.at(-1) ?? 0,
+  );
+  const minTime = maxTime * visibleWindow.start;
+  const chartMaxTime = maxTime * visibleWindow.end;
+  const lapLabel = lap ? `Lap ${lap.lap_number}` : "Lap";
+  const comparisonLabel = comparisonLap ? `Lap ${comparisonLap.lap_number}` : "Comparison";
+  const selectLap = (nextLap: PngtLap | undefined) => {
+    if (!nextLap) return;
+    setLapNumber(nextLap.lap_number);
+    setComparisonLapNumber((selected) => (selected === nextLap.lap_number ? null : selected));
+    setVisibleWindow({ start: 0, end: 1 });
+  };
+  const zoomBy = (factor: number) => {
+    setVisibleWindow(({ start, end }) => {
+      const currentSize = end - start;
+      const nextSize = Math.max(0.08, Math.min(1, currentSize * factor));
+      const nextStart = Math.max(0, Math.min(1 - nextSize, (start + end - nextSize) / 2));
+      return { start: nextStart, end: nextStart + nextSize };
+    });
+  };
+  const panBy = (direction: -1 | 1) => {
+    setVisibleWindow(({ start, end }) => {
+      const size = end - start;
+      const nextStart = Math.max(0, Math.min(1 - size, start + size * 0.25 * direction));
+      return { start: nextStart, end: nextStart + size };
+    });
+  };
+  const pedalConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(
+                `${lapLabel} · Throttle (%)`,
+                telemetry.throttle,
+                telemetry.timeSeconds,
+                "#20bd63",
+              ),
+              traceDataset(
+                `${lapLabel} · Brake (%)`,
+                telemetry.brake,
+                telemetry.timeSeconds,
+                "#f04444",
+              ),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · Throttle (%)`,
+                      comparisonTelemetry.throttle,
+                      comparisonTelemetry.timeSeconds,
+                      "#62e89a",
+                      { borderDash: [6, 4] },
+                    ),
+                    traceDataset(
+                      `${comparisonLabel} · Brake (%)`,
+                      comparisonTelemetry.brake,
+                      comparisonTelemetry.timeSeconds,
+                      "#ff8585",
+                      { borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            { min: 0, max: 100, title: { display: true, text: "Input (%)" } },
+            {},
+            { chartId: "lapInputs", onHover: reportTraceHover, formatValue: (value) => `${value.toFixed(0)}%` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+  const speedConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(
+                `${lapLabel} · Speed (km/h)`,
+                telemetry.speed,
+                telemetry.timeSeconds,
+                "#18a9e0",
+              ),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · Speed (km/h)`,
+                      comparisonTelemetry.speed,
+                      comparisonTelemetry.timeSeconds,
+                      "#80ceef",
+                      { borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            { min: 0, title: { display: true, text: "km/h" } },
+            {},
+            { chartId: "lapSpeed", onHover: reportTraceHover, formatValue: (value) => `${value.toFixed(0)} km/h` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+  const ersModeConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(
+                `${lapLabel} · ERS mode`,
+                telemetry.ersMode,
+                telemetry.timeSeconds,
+                "#f1c40f",
+                { stepped: "after" },
+              ),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · ERS mode`,
+                      comparisonTelemetry.ersMode,
+                      comparisonTelemetry.timeSeconds,
+                      "#ffe27a",
+                      { stepped: "after", borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            {
+              min: 0,
+              max: 3,
+              ticks: { stepSize: 1, callback: (value: string | number) => `Mode ${value}` },
+              title: { display: true, text: "ERS mode" },
+            },
+            {},
+            { chartId: "lapErsMode", onHover: reportTraceHover, formatValue: (value) => `Mode ${Math.round(value)}` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+  const energyStoredConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(
+                `${lapLabel} · Energy stored (%)`,
+                telemetry.ersStorePercent,
+                telemetry.timeSeconds,
+                "#ff8c42",
+              ),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · Energy stored (%)`,
+                      comparisonTelemetry.ersStorePercent,
+                      comparisonTelemetry.timeSeconds,
+                      "#ffc08e",
+                      { borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            { min: 0, max: 100, title: { display: true, text: "Energy stored (%)" } },
+            {},
+            { chartId: "lapEnergyStored", onHover: reportTraceHover, formatValue: (value) => `${value.toFixed(1)}%` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+  const gearConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(`${lapLabel} · Gear`, telemetry.gear, telemetry.timeSeconds, "#a0a0a0", {
+                stepped: "after",
+              }),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · Gear`,
+                      comparisonTelemetry.gear,
+                      comparisonTelemetry.timeSeconds,
+                      "#d2d2d2",
+                      { stepped: "after", borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            {
+              min: 0,
+              max: 8,
+              ticks: { stepSize: 1 },
+              title: { display: true, text: "Gear" },
+            },
+            {},
+            { chartId: "lapGear", onHover: reportTraceHover, formatValue: (value) => `${Math.round(value)}` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+  const steeringConfig = useMemo(
+    () =>
+      telemetry
+        ? traceChartConfig(
+            [
+              traceDataset(
+                `${lapLabel} · Steering (%)`,
+                telemetry.steering,
+                telemetry.timeSeconds,
+                "#a78bfa",
+              ),
+              ...(comparisonTelemetry
+                ? [
+                    traceDataset(
+                      `${comparisonLabel} · Steering (%)`,
+                      comparisonTelemetry.steering,
+                      comparisonTelemetry.timeSeconds,
+                      "#d4c3ff",
+                      { borderDash: [6, 4] },
+                    ),
+                  ]
+                : []),
+            ],
+            minTime,
+            chartMaxTime,
+            { min: -100, max: 100, title: { display: true, text: "Steering (%)" } },
+            {},
+            { chartId: "lapSteering", onHover: reportTraceHover, formatValue: (value) => `${value.toFixed(0)}%` },
+          )
+        : undefined,
+    [telemetry, comparisonTelemetry, lapLabel, comparisonLabel, minTime, chartMaxTime, reportTraceHover],
+  );
+
+  const renderReadout = (chartId: string) => {
+    const readout = hoverReadout?.chartId === chartId ? hoverReadout : null;
+    return (
+      <div className="nt-trace-readout" aria-live="polite">
+        <strong>{readout ? `At ${readout.time.toFixed(2)} s` : "Hover over the graph to inspect values"}</strong>
+        {readout?.values.map((entry, index) => (
+          <span className="nt-trace-readout-value" key={`${entry.label}-${index}`}>
+            <i className="nt-trace-readout-swatch" style={{ backgroundColor: entry.color }} aria-hidden="true" />
+            {entry.label}: {entry.value}
+          </span>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <section className="nt-trace-section" aria-label="Lap telemetry">
+      <div className="nt-trace-heading">
+        <div>
+          <h2>Lap telemetry</h2>
+          <p>
+            Signals are aligned by elapsed time.
+            {comparisonLap
+              ? ` Solid: ${lapLabel}; dashed: ${comparisonLabel}.`
+              : " Select another saved lap to compare."}
+          </p>
+          {archive && driver && lap && !/quali|shootout/i.test(cat ?? "") && (
+            <div className="mt-2">
+              {lap.valid ? (
+                <Link
+                  to="/season/$season/track/$track/$view"
+                  params={{
+                    season: String(season),
+                    track,
+                    view: "ers-map",
+                  }}
+                  search={{
+                    cat: cat || "Race",
+                    ersSourceSessionId: sessionId,
+                    ersSourceDriverIndex: driver.driver_index,
+                    ersSourceLapNumber: lap.lap_number,
+                  }}
+                  className="nt-button nt-lap-nav-button"
+                  aria-label={`Use ${driver.name} lap ${lap.lap_number} for the race ERS map`}
+                >
+                  Use Lap {lap.lap_number} for Race ERS map
+                </Link>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Select a valid lap to use it for the Race ERS map.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        {archive && driver && lap && (
+          <div className="nt-trace-controls">
+            <label className="nt-field">
+              Driver
+              <select
+                value={driver.driver_index}
+                onChange={(event) => {
+                  setDriverIndex(Number(event.currentTarget.value));
+                  setLapNumber(null);
+                  setComparisonLapNumber(null);
+                  setVisibleWindow({ start: 0, end: 1 });
+                }}
+              >
+                {selectableDrivers.map((entry) => (
+                  <option key={entry.driver_index} value={entry.driver_index}>
+                    {entry.name}
+                    {entry.team ? ` · ${entry.team}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="nt-lap-navigation" aria-label="Saved lap navigation">
+              <button
+                type="button"
+                className="nt-button nt-lap-nav-button"
+                aria-label="Previous saved lap"
+                disabled={lapIndex <= 0}
+                onClick={() => selectLap(driverLaps[lapIndex - 1])}
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+                Previous
+              </button>
+              <label className="nt-lap-slider">
+                <span>
+                  Lap {lap.lap_number} of {driverLaps.length} ·{" "}
+                  {secondsToTime(lap.lap_time_ms / 1000)}
+                  {lap.is_good ? " · best" : ""}
+                </span>
+                <input
+                  type="range"
+                  aria-label="Select saved lap"
+                  min={0}
+                  max={Math.max(0, driverLaps.length - 1)}
+                  step={1}
+                  value={lapIndex}
+                  onChange={(event) => selectLap(driverLaps[Number(event.currentTarget.value)])}
+                />
+              </label>
+              <button
+                type="button"
+                className="nt-button nt-lap-nav-button"
+                aria-label="Next saved lap"
+                disabled={lapIndex < 0 || lapIndex >= driverLaps.length - 1}
+                onClick={() => selectLap(driverLaps[lapIndex + 1])}
+              >
+                Next
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <label className="nt-field">
+              Compare with lap
+              <select
+                value={comparisonLapNumber ?? ""}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setComparisonLapNumber(value ? Number(value) : null);
+                  setVisibleWindow({ start: 0, end: 1 });
+                }}
+              >
+                <option value="">Off</option>
+                {driverLaps
+                  .filter((entry) => entry.lap_number !== lap.lap_number)
+                  .map((entry) => (
+                    <option key={entry.lap_number} value={entry.lap_number}>
+                      Lap {entry.lap_number} · {secondsToTime(entry.lap_time_ms / 1000)}
+                      {entry.is_good ? " · best" : ""}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="nt-empty">Loading detailed lap telemetry…</div>
+      ) : error ? (
+        <div className="nt-error" role="alert">
+          Could not load the detailed telemetry archive: {error}
+        </div>
+      ) : !archive ? (
+        <div className="nt-empty">
+          No detailed channel archive is saved for this session. Add its PNGT archive and matching
+          JSON summary through Upload to add these lap traces.
+        </div>
+      ) : decoded.error ? (
+        <div className="nt-error" role="alert">
+          Could not decode this lap: {decoded.error}
+        </div>
+      ) : telemetry &&
+        maxTime > 0 &&
+        pedalConfig &&
+        speedConfig &&
+      ersModeConfig &&
+      energyStoredConfig &&
+        gearConfig &&
+        steeringConfig ? (
+        <div className="nt-traces">
+          {decodedComparison.error && (
+            <div className="nt-error" role="alert">
+              Could not decode comparison lap: {decodedComparison.error}
+            </div>
+          )}
+          <div className="nt-trace-zoom" aria-label="Graph zoom controls">
+            <button
+              type="button"
+              className="nt-button"
+              aria-label="Pan graph earlier"
+              disabled={visibleWindow.start <= 0}
+              onClick={() => panBy(-1)}
+            >
+              Earlier
+            </button>
+            <button
+              type="button"
+              className="nt-button"
+              aria-label="Zoom out"
+              disabled={visibleWindow.start === 0 && visibleWindow.end === 1}
+              onClick={() => zoomBy(1.4)}
+            >
+              Zoom out
+            </button>
+            <span className="nt-trace-zoom-range">
+              {minTime.toFixed(1)}–{chartMaxTime.toFixed(1)} s
+            </span>
+            <button
+              type="button"
+              className="nt-button"
+              aria-label="Zoom in"
+              disabled={visibleWindow.end - visibleWindow.start <= 0.08}
+              onClick={() => zoomBy(0.7)}
+            >
+              Zoom in
+            </button>
+            <button
+              type="button"
+              className="nt-button"
+              aria-label="Pan later"
+              disabled={visibleWindow.end >= 1}
+              onClick={() => panBy(1)}
+            >
+              Later
+            </button>
+            <button
+              type="button"
+              className="nt-button"
+              aria-label="Reset graph zoom"
+              disabled={visibleWindow.start === 0 && visibleWindow.end === 1}
+              onClick={() => setVisibleWindow({ start: 0, end: 1 })}
+            >
+              Reset
+            </button>
+          </div>
+          <NativeChartCard id="lapInputs" title="Throttle & brake" config={pedalConfig} chartFooter={renderReadout("lapInputs")} />
+          <NativeChartCard id="lapSpeed" title="Speed" config={speedConfig} chartFooter={renderReadout("lapSpeed")} />
+          <NativeChartCard id="lapErsMode" title="ERS mode" config={ersModeConfig} chartFooter={renderReadout("lapErsMode")} />
+          <NativeChartCard id="lapEnergyStored" title="Energy stored" config={energyStoredConfig} chartFooter={renderReadout("lapEnergyStored")} />
+          <NativeChartCard id="lapGear" title="Gear" config={gearConfig} chartFooter={renderReadout("lapGear")} />
+          <NativeChartCard id="lapSteering" title="Steering" config={steeringConfig} chartFooter={renderReadout("lapSteering")} />
+        </div>
+      ) : (
+        <div className="nt-empty">No usable lap samples are available in this archive.</div>
+      )}
+    </section>
+  );
+}
+
+export function TelemetryGraphs({
+  session,
+}: {
+  session: any;
+}) {
   const laps: any[] = session.lap_history ?? [];
   const labels = laps.map((lap) => Number(lap.lap));
   const rivals = (session.other_driver_lap_histories ?? []).filter((driver: any) => driver?.lap_history?.length);
@@ -111,7 +805,14 @@ export function TelemetryGraphs({ session }: { session: any }) {
     ...drivers.flatMap((driver: any, index: number) => ["ers_deployed_j", "ers_remaining_j"].map((key, fieldIndex) => ({ label: `${driver.name} · ${fieldIndex ? "Remaining" : "Deployed"}`, data: labels.map((number) => { const lap = driver.lap_history.find((entry: any) => Number(entry.lap) === number); return lap ? Number(lap[key] || 0) / 1e6 : null; }), backgroundColor: `${COLORS[index]}${fieldIndex ? "55" : "aa"}`, borderColor: COLORS[index]!, borderWidth: 1 }))),
   ]), [session.id, selected]);
 
-  if (!laps.length) return <div className="nt-empty">No lap-by-lap telemetry is stored for this session. Result summaries remain available in the other sections.</div>;
+  if (!laps.length) {
+    return (
+      <div className="nt-empty">
+        No lap-by-lap summary is stored for this session. Result summaries remain available in the
+        other sections.
+      </div>
+    );
+  }
   return <div className="native-telemetry">
     <div className="nt-driver-choices" aria-label="Compare drivers on graphs">
       <span className="nt-info-label">Compare drivers</span>

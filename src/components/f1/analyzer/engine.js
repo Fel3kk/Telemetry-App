@@ -197,7 +197,9 @@ function _embedNotifyReady(status) {
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: "f1-embed-ready", status: status || "ok", view: EMBED_VIEW }, "*");
     }
-  } catch (e) { /* ignore */ }
+  } catch (error) {
+    console.error("Could not notify the parent that telemetry sessions were saved.", error);
+  }
 }
 function _embedSelectSession() {
   if (!EMBED_TRACK) { _embedNotifyReady("no-track"); return Promise.resolve(false); }
@@ -1171,7 +1173,8 @@ function renderUploadStatus(state) {
 }
 
 async function handleFileUpload(e) {
-  const files = Array.from(e.target.files || []);
+  const input = e.target;
+  const files = Array.from(input?.files || []);
   if (files.length === 0) return;
 
   hideError();
@@ -1300,7 +1303,7 @@ async function handleFileUpload(e) {
   if (ok > 0 && !bad) setTimeout(() => { if (state.phase === "done") renderUploadStatus(null); }, 8000);
 
   showLoading(false);
-  e.target.value = "";
+  if (input) input.value = "";
 }
 
 function showLoading(show) {
@@ -1927,6 +1930,7 @@ function processTelemetryData(data) {
   let track_name = null;
   let session_type = null;
   let created_at = null;
+  let telemetry_uid = null;
   let tyre_stints_v2 = [];
   let classification_data = [];
   let speed_traps_data = [];
@@ -1948,6 +1952,10 @@ function processTelemetryData(data) {
       const timestamp_str = entry["debug"]?.["timestamp"];
       if (timestamp_str) {
         created_at = parseTimestamp(timestamp_str);
+      }
+      const sessionUid = entry["debug"]?.["session-uid"];
+      if (telemetry_uid === null && sessionUid != null) {
+        telemetry_uid = String(sessionUid);
       }
     }
   }
@@ -1988,6 +1996,7 @@ function processTelemetryData(data) {
           track_name,
           session_type,
           created_at,
+          telemetry_uid,
           driver_name: driver_name,
           starting_position: null,
           finishing_position: null,
@@ -2280,7 +2289,26 @@ async function saveSessions(sessions) {
   await loadSavedSessions();
   try {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "f1-sessions-updated", reason: "upload" }, "*");
+      const uploadedSessions = sessions.map((session) => {
+        const saved = allSessions.find(
+          (row) =>
+            row.driver_name === session.driver_name &&
+            row.track_name === session.track_name &&
+            row.season === session.season &&
+            row.category === session.category &&
+            (row.session_type || "") === (session.session_type || "") &&
+            new Date(row.session_date || row.created_at || "").getTime() ===
+              new Date(session.created_at || "").getTime(),
+        );
+        return {
+          session_id: saved?.id || null,
+          session_uid: session.telemetry_uid || null,
+        };
+      });
+      window.parent.postMessage(
+        { type: "f1-sessions-updated", reason: "upload", sessions: uploadedSessions },
+        "*",
+      );
     }
   } catch (e) { /* ignore */ }
 }

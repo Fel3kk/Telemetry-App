@@ -1,7 +1,14 @@
 import { driverMatches } from "./driver-identity";
 
 export type QualiResult = { name: string; position: number | string; best_lap?: string; q1?: string; q2?: string; q3?: string; s1?: string; s2?: string; s3?: string; top_speed_kmph?: number; speed_source?: "telemetry" | "speed-trap" };
-export type ReplayDriver = { name: string; position: number; lap: number; sectors?: [number, number, number]; topSpeedKmph?: number; speedSource?: "telemetry" | "speed-trap" };
+export type RecordedSpeedTrace = {
+  sessionUid: string;
+  lapNumber: number;
+  trackLengthM: number;
+  times: number[];
+  speeds: number[];
+};
+export type ReplayDriver = { name: string; position: number; lap: number; sectors?: [number, number, number]; topSpeedKmph?: number; speedSource?: "telemetry" | "speed-trap"; recordedSpeedTrace?: RecordedSpeedTrace };
 export type Point = { x: number; y: number };
 
 export function seconds(value: string | undefined): number | null {

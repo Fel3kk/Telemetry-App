@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Copy, Download, Minus, Pencil, Plus, Trash2, Upload, X, Check, Undo2, Cloud, CloudOff, ZoomIn, ZoomOut, MousePointer2, CloudUpload, StickyNote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trackMapUrl, trackMapFallbackUrl, trackSlug } from "@/lib/f1-shell";
+import { getActiveCareer } from "@/lib/career";
+import { decodePngtLap, readPngtArchive } from "@/lib/pngt-telemetry";
 import type { Point } from "@/lib/quali-simulation";
 import { resolveRacingLine, sharedRacingLine } from "@/lib/racing-lines";
+import { telemetryQueryErrorMessage, weekendSessionsQuery } from "@/lib/telemetry-queries";
 import { loadTrackData, saveTrackData } from "@/lib/track-cloud";
+import { supabase } from "@/lib/supabase";
 import { RacingLineActions } from "./RacingLineActions";
 import {
-  coverage, ersKeys, isValidSegment, isMapTap, nudge, pointAtProgress, projectOnLine, segmentSpan, sliceLine,
+  coverage, ersKeys, ersModePresentation, ersSegmentsFromTelemetry, ersTelemetrySlotId, isValidSegment, isMapTap, nudge, pointAtProgress, projectOnLine, segmentSpan, sliceLine,
   type ErsColor, type ErsMode, type ErsSegment, type ErsTrackNote, type ErsSlotMeta,
   isValidTrackNote,
 } from "@/lib/ers-map";
@@ -42,6 +47,35 @@ function loadSlots(slug: string, mode: ErsMode): ErsSlotMeta[] {
 }
 
 type ErsBundle = { version: 1; palette: ErsColor[]; modes: Record<ErsMode, (ErsSlotMeta & { segments: ErsSegment[]; notes: ErsTrackNote[] })[]> };
+type TelemetrySourceSession = {
+  id: string;
+  category: string;
+  session_type: string | null;
+  session_date: string;
+};
+
+function isErsSourceSession(session: TelemetrySourceSession, mode: ErsMode, category?: string) {
+  const label = `${session.category} ${session.session_type ?? ""}`;
+  const isSprint = /sprint|shootout/i.test(label);
+  if (mode === "quali") {
+    return /quali|shootout/i.test(label) && (category === "Sprint" ? isSprint : !isSprint);
+  }
+  return /race/i.test(label) && (category === "Sprint" ? isSprint : !isSprint);
+}
+
+function recolorGeneratedModePalette(palette: ErsColor[]): ErsColor[] {
+  let changed = false;
+  const updated = palette.map((color) => {
+    const match = color.id.match(/^telemetry-ers-mode-([0-3])$/);
+    if (!match) return color;
+    const modeCode = Number(match[1]);
+    if (color.name !== `Mode ${modeCode}`) return color;
+    changed = true;
+    const presentation = ersModePresentation(modeCode);
+    return { ...color, name: presentation.name, color: presentation.color };
+  });
+  return changed ? updated : palette;
+}
 
 function bundleFromDevice(slug: string): ErsBundle {
   const modes = {} as ErsBundle["modes"];
@@ -82,7 +116,21 @@ function loadNotes(slug: string, mode: ErsMode, slotId: string): ErsTrackNote[] 
   return Array.isArray(notes) ? notes.filter(isValidTrackNote) : [];
 }
 
-export function ErsMapEditor({ season, track, cat }: { season: number; track: string; cat?: string }) {
+export function ErsMapEditor({
+  season,
+  track,
+  cat,
+  initialSourceSessionId,
+  initialSourceDriverIndex,
+  initialSourceLapNumber,
+}: {
+  season: number;
+  track: string;
+  cat?: string;
+  initialSourceSessionId?: string;
+  initialSourceDriverIndex?: number;
+  initialSourceLapNumber?: number;
+}) {
   const slug = trackSlug(track);
   const [mode, setMode] = useState<ErsMode>("race");
   const [palette, setPalette] = useState<ErsColor[]>([]);
@@ -107,6 +155,7 @@ export function ErsMapEditor({ season, track, cat }: { season: number; track: st
   const [slotName, setSlotName] = useState<{ mode: "new" | "rename"; value: string } | null>(null);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const telemetrySourceDetailsRef = useRef<HTMLDetailsElement>(null);
   const [history, setHistory] = useState<ErsSegment[][]>([]);
   const [sync, setSync] = useState<"local" | "loading" | "saved" | "saving" | "error">("loading");
   const pushTimer = useRef<number | undefined>(undefined);
@@ -115,6 +164,258 @@ export function ErsMapEditor({ season, track, cat }: { season: number; track: st
   const [tool, setTool] = useState<"paint" | "select" | "note">("paint");
   const pointerStart = useRef<Point | null>(null);
   const syncReady = useRef(false);
+  const [owner, setOwner] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [sourceSessionId, setSourceSessionId] = useState(initialSourceSessionId ?? "");
+  const [sourceDriverIndex, setSourceDriverIndex] = useState<number | null>(
+    initialSourceDriverIndex ?? null,
+  );
+  const [sourceLapNumber, setSourceLapNumber] = useState(
+    initialSourceLapNumber == null ? "" : String(initialSourceLapNumber),
+  );
+
+  useEffect(() => {
+    let live = true;
+    supabase.auth.getSession().then(({ data, error: authError }) => {
+      if (!live) return;
+      if (authError) {
+        console.error("Could not resolve the ERS telemetry owner.", authError);
+        setError("Could not verify the signed-in account for telemetry.");
+      }
+      setOwner(data.session?.user.id ?? null);
+      setAuthReady(true);
+    }).catch((authError: unknown) => {
+      if (!live) return;
+      console.error("Could not resolve the ERS telemetry owner.", authError);
+      setError("Could not verify the signed-in account for telemetry.");
+      setAuthReady(true);
+    });
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!live) return;
+      setOwner(session?.user.id ?? null);
+      setAuthReady(true);
+    });
+    return () => {
+      live = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const sessionsQuery = useQuery({
+    ...weekendSessionsQuery(season, track, getActiveCareer(), owner ?? ""),
+    enabled: authReady && Boolean(owner),
+  });
+  const sourceSessions = useMemo(
+    () =>
+      (sessionsQuery.data ?? []).flatMap((row): TelemetrySourceSession[] => {
+        if (typeof row.id !== "string" || typeof row.category !== "string") return [];
+        return [
+          {
+            id: row.id,
+            category: row.category,
+            session_type: typeof row.session_type === "string" ? row.session_type : null,
+            session_date:
+              typeof row.session_date === "string"
+                ? row.session_date
+                : typeof row.created_at === "string"
+                  ? row.created_at
+                  : "",
+          },
+        ];
+      }).filter((session) => isErsSourceSession(session, mode, cat)),
+    [sessionsQuery.data, mode, cat],
+  );
+  const sourceSession = sourceSessions.find((session) => session.id === sourceSessionId);
+
+  useEffect(() => {
+    if (!sessionsQuery.isSuccess) return;
+    if (!sourceSessions.some((session) => session.id === sourceSessionId)) {
+      setSourceSessionId(sourceSessions.at(-1)?.id ?? "");
+    }
+  }, [sessionsQuery.isSuccess, sourceSessions, sourceSessionId]);
+
+  useEffect(() => {
+    if (!initialSourceSessionId) return;
+    setSourceSessionId(initialSourceSessionId);
+    setSourceDriverIndex(initialSourceDriverIndex ?? null);
+    setSourceLapNumber(
+      initialSourceLapNumber == null ? "" : String(initialSourceLapNumber),
+    );
+  }, [
+    initialSourceSessionId,
+    initialSourceDriverIndex,
+    initialSourceLapNumber,
+  ]);
+
+  useEffect(() => {
+    const details = telemetrySourceDetailsRef.current;
+    if (details && initialSourceSessionId && initialSourceLapNumber != null) {
+      details.open = true;
+    }
+  }, [initialSourceSessionId, initialSourceLapNumber]);
+
+  const archiveQuery = useQuery({
+    queryKey: ["ers-map-source-archive", owner, sourceSession?.id],
+    enabled: authReady && Boolean(owner && sourceSession?.id),
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data: archiveRow, error: archiveError } = await supabase
+        .from("telemetry_channel_archives")
+        .select("session_uid,object_path")
+        .eq("session_id", sourceSession!.id)
+        .eq("user_id", owner!)
+        .maybeSingle();
+      if (archiveError) throw archiveError;
+      if (!archiveRow) return null;
+
+      const { data: file, error: downloadError } = await supabase.storage
+        .from("telemetry-channel-archives")
+        .download(archiveRow.object_path);
+      if (downloadError) throw downloadError;
+      if (!file) throw new Error("The telemetry archive was not returned.");
+
+      const archive = readPngtArchive(new Uint8Array(await file.arrayBuffer()));
+      if (archive.sessionUid !== String(archiveRow.session_uid)) {
+        throw new Error("The telemetry archive does not match the saved session.");
+      }
+      if (trackSlug(archive.trackName) !== slug) {
+        throw new Error("The telemetry archive is for a different track.");
+      }
+      return archive;
+    },
+  });
+  const sourceArchive = archiveQuery.data ?? null;
+  const sourceDriver =
+    sourceArchive?.drivers.find((driver) => driver.driver_index === sourceDriverIndex) ?? null;
+  const sourceLaps = sourceDriver?.laps.filter((lap) => lap.valid) ?? [];
+  const fastestSourceLap = [...sourceLaps].sort((a, b) => a.lap_time_ms - b.lap_time_ms)[0];
+  const sourceLap =
+    sourceLaps.find((lap) => lap.lap_number === Number(sourceLapNumber)) ?? fastestSourceLap;
+  const sourceSlotId =
+    sourceSession && sourceDriver && sourceLap
+      ? ersTelemetrySlotId(
+          mode,
+          sourceSession.id,
+          sourceDriver.driver_index,
+          sourceLap.lap_number,
+        )
+      : "";
+  const existingSourceSlot = slots.find((slot) => slot.id === sourceSlotId);
+
+  useEffect(() => {
+    if (!sourceArchive) return;
+    const selectedDriver = sourceArchive.drivers.find(
+      (driver) => driver.driver_index === sourceDriverIndex,
+    );
+    const nextDriverIndex = selectedDriver?.driver_index ?? sourceArchive.playerIndex;
+    if (nextDriverIndex !== sourceDriverIndex) setSourceDriverIndex(nextDriverIndex);
+    if (
+      sourceLapNumber &&
+      !selectedDriver?.laps.some(
+        (lap) => lap.valid && lap.lap_number === Number(sourceLapNumber),
+      )
+    ) {
+      setSourceLapNumber("");
+    }
+  }, [sourceArchive, sourceDriverIndex, sourceLapNumber]);
+
+  function createFromTelemetry() {
+    if (!sourceSession || !sourceDriver || !sourceLap) return;
+    const savedSlot = slots.find(
+      (slot) =>
+        slot.id ===
+        ersTelemetrySlotId(
+          mode,
+          sourceSession.id,
+          sourceDriver.driver_index,
+          sourceLap.lap_number,
+        ),
+    );
+    if (savedSlot) {
+      const nextPalette = recolorGeneratedModePalette(palette);
+      if (nextPalette !== palette) savePalette(nextPalette);
+      switchSlot(savedSlot.id);
+      setError("");
+      setHint("Opened the saved map with the contrasting mode colours; no regeneration was needed.");
+      return;
+    }
+    if (!sourceArchive || line.length < 3) return;
+    try {
+      const telemetry = decodePngtLap(
+        sourceArchive,
+        sourceDriver.driver_index,
+        sourceLap.lap_number,
+      );
+      const generated = ersSegmentsFromTelemetry({
+        timeSeconds: telemetry.timeSeconds,
+        speedsKmph: telemetry.speed,
+        modes: telemetry.ersMode,
+        lapTimeSeconds: sourceLap.lap_time_ms / 1000,
+        trackLengthM: sourceArchive.trackLengthM,
+      });
+
+      const nextPalette = [...palette];
+      const colorIds = new Map<number, string>();
+      for (const modeCode of new Set(generated.map((segment) => segment.mode))) {
+        const presentation = ersModePresentation(modeCode);
+        const existing = nextPalette.find((color) => color.id === presentation.id);
+        if (existing) {
+          if (existing.name === `Mode ${modeCode}`) {
+            const existingIndex = nextPalette.indexOf(existing);
+            nextPalette[existingIndex] = {
+              ...existing,
+              name: presentation.name,
+              color: presentation.color,
+            };
+          }
+          colorIds.set(modeCode, existing.id);
+          continue;
+        }
+        nextPalette.push(presentation);
+        colorIds.set(modeCode, presentation.id);
+      }
+
+      const generatedSegments: ErsSegment[] = generated.map((segment) => ({
+        id: uid(),
+        colorId: colorIds.get(segment.mode)!,
+        start: segment.start,
+        end: segment.end,
+      }));
+      const nextSlot: ErsSlotMeta = {
+        id: sourceSlotId,
+        name: `${mode === "race" ? "Race" : "Quali"} ${sourceSession.session_date.slice(0, 10)} L${sourceLap.lap_number}`.slice(0, 40),
+      };
+      const nextSlots = [...slots, nextSlot];
+      localStorage.setItem(ersKeys.palette, JSON.stringify(nextPalette));
+      localStorage.setItem(ersKeys.slots(slug, mode), JSON.stringify(nextSlots));
+      localStorage.setItem(
+        ersKeys.map(slug, mode, nextSlot.id),
+        JSON.stringify(generatedSegments),
+      );
+      localStorage.setItem(ersKeys.notes(slug, mode, nextSlot.id), JSON.stringify([]));
+      localStorage.setItem(ersKeys.activeSlot(slug, mode), JSON.stringify(nextSlot.id));
+      setPalette(nextPalette);
+      setSlots(nextSlots);
+      setSlotId(nextSlot.id);
+      setActiveColor(colorIds.values().next().value ?? "");
+      setSegments(generatedSegments);
+      setNotes([]);
+      setHistory([]);
+      setSelectedSeg(null);
+      setError("");
+      setHint(
+        "Created a new slot from recorded ERS modes. Lap position is estimated by integrating speed along this calibrated line.",
+      );
+      scheduleCloudPush();
+    } catch (generationError) {
+      console.error("Could not create an ERS map from telemetry.", generationError);
+      setError(
+        generationError instanceof Error
+          ? generationError.message
+          : "Could not create an ERS map from this telemetry lap.",
+      );
+    }
+  }
 
   // Load palette + racing line on mount / track change (browser only).
   useEffect(() => {
@@ -609,6 +910,139 @@ export function ErsMapEditor({ season, track, cat }: { season: number; track: st
                   </li>
                 ))}
               </ul>
+            </div>
+          </details>
+
+          <details ref={telemetrySourceDetailsRef} className="border-t border-border pt-3">
+            <summary className="cursor-pointer py-2 text-sm font-semibold">
+              Create from telemetry
+            </summary>
+            <div className="space-y-2 pt-1">
+              <p className="text-xs text-muted-foreground">
+                Use a saved {mode === "race" ? "race" : "qualifying"} PNGT lap to paint ERS mode
+                codes on this calibrated line. Position is estimated from speed and distance; the
+                archive does not record car coordinates.
+              </p>
+              {!authReady ? (
+                <p className="text-sm text-muted-foreground">Checking your account…</p>
+              ) : !owner ? (
+                <p className="text-sm text-muted-foreground">
+                  Sign in to use your saved telemetry archives.
+                </p>
+              ) : sessionsQuery.isLoading ? (
+                <p className="text-sm text-muted-foreground">Loading saved sessions…</p>
+              ) : sessionsQuery.error ? (
+                <p className="text-sm text-destructive" role="alert">
+                  Could not load sessions: {telemetryQueryErrorMessage(sessionsQuery.error)}
+                </p>
+              ) : sourceSessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No matching {mode === "race" ? "race" : "qualifying"} sessions for this track.
+                </p>
+              ) : (
+                <>
+                  <label className="block text-xs font-medium">
+                    Source session
+                    <select
+                      aria-label="Telemetry source session"
+                      value={sourceSessionId}
+                      onChange={(event) => {
+                        setSourceSessionId(event.target.value);
+                        setSourceDriverIndex(null);
+                        setSourceLapNumber("");
+                      }}
+                      className="mt-1 h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
+                    >
+                      {sourceSessions.map((session) => (
+                        <option key={session.id} value={session.id}>
+                          {session.session_date
+                            ? `${session.session_date.slice(0, 10)} · `
+                            : ""}
+                          {session.session_type || session.category}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {archiveQuery.isLoading ? (
+                    <p className="text-sm text-muted-foreground">Loading telemetry archive…</p>
+                  ) : archiveQuery.error ? (
+                    <p className="text-sm text-destructive" role="alert">
+                      Could not load archive: {telemetryQueryErrorMessage(archiveQuery.error)}
+                    </p>
+                  ) : !sourceArchive ? (
+                    <p className="text-sm text-muted-foreground">
+                      No PNGT archive is attached to this session. Upload the session summary
+                      together with its matching PNGT file first.
+                    </p>
+                  ) : (
+                    <>
+                      <label className="block text-xs font-medium">
+                        Driver
+                        <select
+                          aria-label="Telemetry driver"
+                          value={sourceDriverIndex ?? ""}
+                          onChange={(event) => {
+                            setSourceDriverIndex(Number(event.target.value));
+                            setSourceLapNumber("");
+                          }}
+                          className="mt-1 h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
+                        >
+                          {sourceArchive.drivers.map((driver) => (
+                            <option key={driver.driver_index} value={driver.driver_index}>
+                              {driver.name}
+                              {driver.driver_index === sourceArchive.playerIndex
+                                ? " (player)"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-xs font-medium">
+                        Choose a valid lap
+                        <select
+                          aria-label="Telemetry lap"
+                          value={sourceLap?.lap_number ?? ""}
+                          onChange={(event) => setSourceLapNumber(event.target.value)}
+                          disabled={!sourceLaps.length}
+                          className="mt-1 h-10 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
+                        >
+                          {sourceLaps.map((lap) => (
+                            <option key={lap.lap_number} value={lap.lap_number}>
+                              Lap {lap.lap_number} · {(lap.lap_time_ms / 1000).toFixed(3)}s
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {!sourceLaps.length && (
+                        <p className="text-sm text-muted-foreground">
+                          This driver has no valid laps in the archive.
+                        </p>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        disabled={
+                          !sourceLap ||
+                          (!existingSourceSlot && line.length < 3) ||
+                          sync === "loading" ||
+                          sync === "saving"
+                        }
+                        onClick={createFromTelemetry}
+                      >
+                        {existingSourceSlot
+                          ? "Open saved map"
+                          : `Create ${mode === "race" ? "race" : "qualifying"} map`}
+                      </Button>
+                      {line.length < 3 && !existingSourceSlot && (
+                        <p className="text-sm text-muted-foreground">
+                          Calibrate a racing line for this track before generating a map.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
             </div>
           </details>
 

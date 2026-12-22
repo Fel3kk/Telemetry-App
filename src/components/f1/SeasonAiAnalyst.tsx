@@ -25,7 +25,7 @@ const SUGGESTIONS = [
 
 type Turn = { question: string; answer: string };
 
-export function SeasonAiAnalyst({ season, career }: { season: number; career: string | null }) {
+export function SeasonAiAnalyst({ career }: { career: string | null }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
@@ -40,7 +40,6 @@ export function SeasonAiAnalyst({ season, career }: { season: number; career: st
     try {
       const result = await askSeasonAnalyst({
         data: {
-          season,
           career,
           question: text,
           history: turns.slice(-4).map(({ question: q, answer: a }) => ({ q, a })),
@@ -70,10 +69,9 @@ export function SeasonAiAnalyst({ season, career }: { season: number; career: st
           <Sparkles className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-bold">Season AI Analyst</h2>
+          <h2 className="font-bold">Career AI Analyst · All Seasons</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Ask about uploaded race results, qualifying gaps, teammate pace, and championship
-            trends.
+            Ask about uploaded results, pace, and championship trends across all your seasons.
           </p>
         </div>
       </div>
@@ -122,7 +120,7 @@ export function SeasonAiAnalyst({ season, career }: { season: number; career: st
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           maxLength={500}
-          placeholder="Ask a question about this season…"
+          placeholder="Ask a question about any of your seasons…"
           aria-label="Ask the season analyst"
           className="min-w-0 flex-1 rounded-md border border-white/15 bg-background/60 px-3 py-2 text-sm outline-none transition focus:border-primary/60"
         />

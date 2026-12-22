@@ -9,8 +9,8 @@ function savedCollapsed(): Set<string> {
   catch { return new Set(); }
 }
 
-export function NativeChartCard({ id, title, config, plugins, wide = false, auto = false, children }: {
-  id: string; title: string; config?: ChartConfiguration; plugins?: Plugin[]; wide?: boolean; auto?: boolean; children?: ReactNode;
+export function NativeChartCard({ id, title, config, plugins, wide = false, auto = false, children, chartFooter }: {
+  id: string; title: string; config?: ChartConfiguration; plugins?: Plugin[]; wide?: boolean; auto?: boolean; children?: ReactNode; chartFooter?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { setCollapsed(savedCollapsed().has(id)); }, [id]);
@@ -27,6 +27,13 @@ export function NativeChartCard({ id, title, config, plugins, wide = false, auto
     <button type="button" className="nt-chart-title" aria-expanded={!collapsed} aria-controls={`chart-body-${id}`} onClick={toggle}>
       <span>{title}</span>{collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
     </button>
-    <div className="nt-chart-body" id={`chart-body-${id}`}>{config ? <ChartCanvas config={config} plugins={plugins} /> : children}</div>
+    <div className="nt-chart-body" id={`chart-body-${id}`}>
+      {config && chartFooter ? (
+        <>
+          <div className="nt-chart-plot"><ChartCanvas config={config} plugins={plugins} /></div>
+          {chartFooter}
+        </>
+      ) : config ? <ChartCanvas config={config} plugins={plugins} /> : children}
+    </div>
   </section>;
 }

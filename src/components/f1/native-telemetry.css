@@ -12,6 +12,9 @@
 .nt-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 16px; }
 .nt-field { display: grid; gap: 5px; min-width: min(100%, 150px); color: var(--nt-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .nt-field select, .nt-field input { height: 38px; max-width: 100%; border: 1px solid var(--nt-border-strong); border-radius: 6px; background: var(--nt-bg); color: var(--nt-text); padding: 0 10px; font-size: 12px; text-transform: none; letter-spacing: normal; }
+.nt-field select { border-color: rgba(255,255,255,.3); background-color: #101014; color: #f5f5f7; color-scheme: dark; }
+.nt-field select option { background-color: #15151b; color: #f5f5f7; }
+.nt-field select option:checked { background-color: #34343d; color: #fff; }
 .nt-button { min-height: 38px; border: 1px solid var(--nt-border-strong); border-radius: 6px; background: var(--nt-bg); color: var(--nt-text); padding: 8px 12px; cursor: pointer; font-size: 12px; font-weight: 700; }
 .nt-button:hover, .nt-button[aria-pressed="true"] { border-color: var(--nt-red); background: rgba(225,6,0,.14); }
 .nt-button:disabled { opacity: .4; cursor: not-allowed; }
@@ -29,6 +32,27 @@
 .nt-chart.nt-wide { height: 560px; }
 .nt-chart-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin-bottom: 14px; padding: 0; border: 0; background: transparent; color: var(--nt-text); text-align: left; font-size: 15px; font-weight: 700; cursor: pointer; }
 .nt-chart-body { position: relative; height: calc(100% - 34px); min-width: 0; }
+.nt-trace-section { margin: 0 0 24px; }
+.nt-trace-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.nt-trace-heading h2 { margin: 0; color: var(--nt-text); font-size: 17px; font-weight: 800; }
+.nt-trace-heading p { margin: 4px 0 0; color: var(--nt-muted); font-size: 12px; }
+.nt-trace-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+.nt-trace-controls .nt-field { min-width: 150px; }
+.nt-lap-navigation { display: flex; align-items: end; gap: 6px; }
+.nt-lap-nav-button { display: inline-flex; align-items: center; gap: 4px; padding: 8px; }
+.nt-lap-slider { display: grid; min-width: 170px; gap: 5px; color: var(--nt-muted); font-size: 11px; font-weight: 700; }
+.nt-lap-slider input { width: 100%; height: 20px; padding: 0; accent-color: var(--nt-red); }
+.nt-trace-zoom { position: sticky; top: 69px; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--nt-border-strong); border-radius: 6px; background: rgba(17,17,20,.96); backdrop-filter: blur(8px); }
+.nt-trace-zoom-range { min-width: 100px; color: var(--nt-muted); font-family: "JetBrains Mono",monospace; font-size: 11px; text-align: center; }
+.nt-traces { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+.nt-traces .nt-chart { height: 340px; padding: 12px 14px; }
+.nt-traces .nt-chart-title { margin-bottom: 6px; font-size: 13px; }
+.nt-traces .nt-chart-body { display: flex; flex-direction: column; height: calc(100% - 24px); }
+.nt-traces .nt-chart-plot { position: relative; flex: 1; min-height: 0; }
+.nt-trace-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-height: 34px; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--nt-border); border-radius: 4px; background: rgba(255,255,255,.025); color: var(--nt-muted); font-size: 11px; }
+.nt-trace-readout strong { color: var(--nt-text); font-family: "JetBrains Mono",monospace; font-weight: 700; white-space: nowrap; }
+.nt-trace-readout-value { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.nt-trace-readout-swatch { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
 .nt-chart.nt-collapsed { height: auto; }
 .nt-chart.nt-collapsed .nt-chart-body { display: none; }
 .nt-chart.nt-auto { height: auto; }
@@ -77,6 +101,14 @@
 @media (max-width: 640px) {
   .nt-chart, .nt-chart.nt-wide { height: 300px; padding: 10px; }
   .nt-chart.nt-auto .nt-chart-body { height: 280px; }
+  .nt-traces .nt-chart { height: 280px; padding: 8px; }
+  .nt-traces .nt-chart-title { font-size: 12px; }
+  .nt-trace-controls { width: 100%; }
+  .nt-trace-controls .nt-field { flex: 1; min-width: 125px; }
+  .nt-trace-zoom { top: 6rem; }
+  .nt-lap-navigation { width: 100%; }
+  .nt-lap-slider { flex: 1; min-width: 100px; }
+  .nt-trace-zoom .nt-button { min-height: 34px; padding: 6px 8px; }
   .nt-speed-row { grid-template-columns: 22px minmax(0,1fr) 72px 58px; }
   .nt-speed-row > :nth-child(3), .nt-speed-row > :nth-child(5) { display: none; }
   .nt-grid { grid-template-columns: 1fr; }

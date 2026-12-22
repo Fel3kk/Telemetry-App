@@ -97,7 +97,6 @@ export function NativeGraphsPage({
     ...telemetryDetailQuery(session?.id ?? "", owner ?? "", career, season, track),
     enabled: authReady && Boolean(owner && session?.id),
   });
-
   if (!authReady || sessionsQuery.isLoading || (session && detailQuery.isLoading)) {
     return <p className="text-sm text-muted-foreground">Loading telemetry graphs…</p>;
   }
@@ -130,5 +129,7 @@ export function NativeGraphsPage({
     );
   }
 
-  return <TelemetryGraphs session={detailQuery.data} />;
+  return (
+    <TelemetryGraphs session={detailQuery.data} />
+  );
 }

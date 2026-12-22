@@ -55,7 +55,7 @@ export const Route = createFileRoute("/")({
 const SEASONS = Array.from({ length: 10 }, (_, i) => i + 1);
 
 const ACTION_CLS =
-  "flex min-w-0 items-center justify-center gap-1 rounded-lg border border-border bg-background/60 px-2 py-2 text-[10px] font-bold uppercase tracking-[0.06em] text-foreground/80 transition hover:-translate-y-0.5 hover:border-primary/60 hover:bg-primary/10 hover:text-foreground active:translate-y-0 sm:gap-1.5 sm:px-4 sm:text-[11px] sm:tracking-[0.15em]";
+  "flex min-w-0 items-center justify-center gap-1 rounded-md border border-border bg-background/60 px-2 py-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-foreground/80 transition hover:border-[#333A48] hover:bg-[#151923] hover:text-foreground active:translate-y-px sm:gap-1.5 sm:px-3 sm:text-[11px] sm:tracking-[0.12em]";
 
 function MainPage() {
   const [season, setSeason] = useState<number>(1);
@@ -88,8 +88,8 @@ function MainPage() {
   }, []);
 
   const onUploadSessionsUpdated = useCallback((reason: string) => {
-    if (reason === "upload") {
-      setUploadOpen(false);
+    if (reason === "upload" || reason === "upload-with-errors") {
+      if (reason === "upload") setUploadOpen(false);
       setErr(null);
       fetchDashboardSessions()
         .then(setSessions)
@@ -143,13 +143,13 @@ function MainPage() {
     <>
       <ShellHeader crumbs={[{ label: `Season ${season}` }]} />
       <ShellPage>
-        <section className="mb-4 rounded-2xl border border-border bg-card/60 p-2.5 sm:mb-5 sm:p-4">
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-4">
+        <section className="mb-3 border-y border-border bg-card/70 px-0 py-2 sm:mb-4 sm:border sm:px-3">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-3">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
                 Season
               </span>
-              <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-border bg-background/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-md border border-border bg-background/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {SEASONS.map((n) => (
                   <button
                     key={n}
@@ -158,7 +158,7 @@ function MainPage() {
                     className={
                       "min-w-[28px] shrink-0 rounded-lg px-1.5 py-1.5 text-xs font-bold tabular-nums transition sm:min-w-[36px] sm:px-2 sm:text-sm " +
                       (season === n
-                        ? "bg-primary text-primary-foreground shadow-[0_4px_18px_-4px_var(--primary)]"
+                        ? "border-l-2 border-primary bg-primary/15 text-primary-foreground"
                         : "text-muted-foreground hover:bg-accent hover:text-foreground")
                     }
                   >
@@ -195,7 +195,7 @@ function MainPage() {
                 onClick={() => setUploadOpen(true)}
                 className={
                   ACTION_CLS +
-                  " border-primary bg-primary text-primary-foreground shadow-[0_0_22px_-7px_var(--primary)] hover:bg-primary/90 hover:text-primary-foreground"
+                  " border-l-2 border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                 }
                 title="Upload telemetry for this season"
               >
@@ -253,8 +253,9 @@ function MainPage() {
           <DialogHeader>
             <DialogTitle>Upload telemetry</DialogTitle>
             <DialogDescription>
-              Drop or choose multiple JSON, TXT, or JSONL telemetry exports for Season {season}.
-              Each file must be 25 MB or smaller.
+              Drop JSON, TXT, or JSONL summaries and matching PNGT detail archives for Season{" "}
+              {season}. You can select them together or choose the PNGT file first and add its JSON
+              summary next. Each file must be 25 MB or smaller.
             </DialogDescription>
           </DialogHeader>
           <NativeTelemetryUpload season={season} onSessionsUpdated={onUploadSessionsUpdated} />
@@ -369,7 +370,7 @@ function TrackCard({
       to="/season/$season/track/$track"
       params={{ season: String(season), track: trackSlug(track) }}
       search={{ cat: category }}
-      className="group relative isolate flex min-h-[164px] flex-col justify-end overflow-hidden rounded-xl border border-white/10 bg-[#0c0c10] shadow-[0_8px_24px_-12px_rgba(0,0,0,0.8)] transition duration-300 hover:-translate-y-1 hover:border-red-500/50 hover:shadow-[0_14px_36px_-12px_rgba(239,68,68,0.4)] sm:min-h-[205px]"
+      className="group relative isolate flex min-h-[176px] flex-col overflow-hidden rounded-md border border-border bg-[#0F1219] transition duration-200 hover:border-[#333A48] hover:bg-[#151923] sm:min-h-[210px]"
     >
       {/* Track map as a large, faded background layer */}
       {imgOk ? (
@@ -379,7 +380,7 @@ function TrackCard({
           aria-hidden
           loading="lazy"
           decoding="async"
-          className="pointer-events-none absolute -right-[12%] -top-[8%] -z-10 h-[115%] w-[90%] object-contain opacity-40 saturate-[1.2] transition duration-500 group-hover:-translate-x-2 group-hover:scale-105 group-hover:opacity-70"
+          className="pointer-events-none absolute right-[-8%] top-10 -z-10 h-[68%] w-[82%] object-contain opacity-[0.28] saturate-[1.1] transition duration-300 group-hover:opacity-45"
           onError={() => {
             if (!triedFallback.v) {
               triedFallback.v = true;
@@ -392,97 +393,102 @@ function TrackCard({
           {trackFlag(track)}
         </div>
       )}
-      {/* Readability gradients */}
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-[#0c0c10] via-[#0c0c10]/75 to-transparent" />
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#0c0c10]/90 via-transparent to-transparent" />
+      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[#080A0F]/25 via-transparent to-[#080A0F]/70" />
       <span
         className={
-          "absolute inset-y-0 left-0 w-[3px] " +
-          (isSprint ? "bg-amber-400" : isPractice ? "bg-slate-400" : "bg-red-500") +
-          " opacity-60 transition group-hover:opacity-100"
+          "absolute inset-y-0 left-0 w-[2px] " +
+          (isSprint ? "bg-amber-400" : isPractice ? "bg-slate-400" : "bg-[#ef3340]")
         }
       />
 
-      <div className="absolute right-3 top-3 flex flex-wrap justify-end gap-1">
-        {badgeAgg.gs && <Tag color="#c084fc">GS</Tag>}
-        {badgeAgg.win && <Tag color="#ffd700">W</Tag>}
-        {badgeAgg.fl && <Tag color="#a855f7">FL</Tag>}
-        {!badgeAgg.win && badgeAgg.podium && bestPos && <Tag color="#cd7f32">P{bestPos}</Tag>}
-        {badgeAgg.dnf && <Tag color="#ef4444">DNF</Tag>}
-      </div>
-      <div className="absolute left-4 top-3 flex items-center gap-1.5">
-        {round != null && (
-          <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] font-black text-white/80 backdrop-blur-sm">
-            R{round}
+      <div className="flex items-center justify-between gap-2 px-3 pt-3">
+        <div className="flex items-center gap-1.5">
+          {round != null && (
+            <span className="border border-border bg-[#080A0F] px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums text-foreground/80">
+              R{round}
+            </span>
+          )}
+          <span
+            className={
+              "rounded-sm px-1.5 py-0.5 text-[9px] font-black uppercase tracking-[0.12em] " +
+              (isSprint
+                ? "border border-amber-400/50 bg-amber-400/10 text-amber-300"
+                : isPractice
+                  ? "border border-slate-400/40 bg-slate-500/10 text-slate-300"
+                  : "border border-[#ef3340]/50 bg-[#ef3340]/15 text-[#ff6b73]")
+            }
+          >
+            {category}
           </span>
-        )}
-        <span
-          className={
-            "rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.15em] " +
-            (isSprint
-              ? "border border-amber-400/70 bg-black/40 text-amber-300"
-              : isPractice
-                ? "bg-slate-500 text-white"
-                : "bg-red-500 text-white")
-          }
-        >
-          {category}
-        </span>
+        </div>
+        <div className="flex flex-wrap justify-end gap-1">
+          {badgeAgg.gs && <Tag color="#c084fc">GS</Tag>}
+          {badgeAgg.win && <Tag color="#ffd700">W</Tag>}
+          {badgeAgg.fl && <Tag color="#a855f7">FL</Tag>}
+          {!badgeAgg.win && badgeAgg.podium && bestPos && <Tag color="#cd7f32">P{bestPos}</Tag>}
+          {badgeAgg.dnf && <Tag color="#ef4444">DNF</Tag>}
+        </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 px-3 pb-3 pt-12 sm:px-3.5 sm:pt-14">
+      <div className="mt-auto flex flex-col gap-2 px-3 pb-3 pt-5 sm:px-3.5">
         <div className="flex items-center gap-2">
-          <span className="text-xl leading-none">{trackFlag(track)}</span>
-          <span className="truncate text-lg font-black uppercase italic tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] sm:text-xl">
+          <span className="text-lg leading-none">{trackFlag(track)}</span>
+          <span className="min-w-0 text-base font-black uppercase tracking-tight text-foreground sm:text-lg">
             {display}
           </span>
         </div>
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
-          {sessions.length} uploaded session{sessions.length === 1 ? "" : "s"}
+        <div className="border-t border-border/70 pt-2">
+          {fin ? (
+            <div className="flex items-end justify-between">
+              <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                {start != null && <span className="text-sm text-muted-foreground">P{start}</span>}
+                {start != null && <span className="text-white/30">→</span>}
+                <span
+                  className={
+                    "text-2xl font-black leading-none " +
+                    (fin === 1 ? "text-yellow-400" : fin <= 3 ? "text-orange-300" : "text-white")
+                  }
+                >
+                  P{fin}
+                </span>
+              </div>
+              {gained !== null && gained !== 0 && (
+                <span
+                  className={
+                    "rounded-sm px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums " +
+                    (gained > 0
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "bg-red-500/15 text-red-400")
+                  }
+                >
+                  {gained > 0 ? `▲ +${gained}` : `▼ ${gained}`}
+                </span>
+              )}
+            </div>
+          ) : dnfSession ? (
+            <div className="flex items-end justify-between">
+              <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                {dnfStart != null && (
+                  <span className="text-sm text-muted-foreground">P{dnfStart}</span>
+                )}
+                {dnfStart != null && <span className="text-white/30">→</span>}
+                <span className="text-2xl font-black leading-none text-red-400">DNF</span>
+              </div>
+              {dnfLaps != null && (
+                <span className="rounded-sm bg-red-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-red-400">
+                  Lap {dnfLaps}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              No race result
+            </div>
+          )}
+          <div className="mt-1.5 font-mono text-[9px] tabular-nums uppercase text-muted-foreground">
+            {sessions.length} uploaded session{sessions.length === 1 ? "" : "s"}
+          </div>
         </div>
-        {fin ? (
-          <div className="flex items-end justify-between">
-            <div className="flex items-baseline gap-2 font-mono">
-              {start && <span className="text-sm text-white/45">P{start}</span>}
-              {start && <span className="text-white/30">→</span>}
-              <span
-                className={
-                  "text-3xl font-black leading-none " +
-                  (fin === 1 ? "text-yellow-400" : fin <= 3 ? "text-orange-300" : "text-white")
-                }
-              >
-                P{fin}
-              </span>
-            </div>
-            {gained !== null && gained !== 0 && (
-              <span
-                className={
-                  "rounded px-1.5 py-0.5 font-mono text-xs font-bold " +
-                  (gained > 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")
-                }
-              >
-                {gained > 0 ? `▲ +${gained}` : `▼ ${gained}`}
-              </span>
-            )}
-          </div>
-        ) : dnfSession ? (
-          <div className="flex items-end justify-between">
-            <div className="flex items-baseline gap-2 font-mono">
-              {dnfStart && <span className="text-sm text-white/45">P{dnfStart}</span>}
-              {dnfStart && <span className="text-white/30">→</span>}
-              <span className="text-3xl font-black leading-none text-red-400">DNF</span>
-            </div>
-            {dnfLaps && (
-              <span className="rounded bg-red-500/15 px-1.5 py-0.5 font-mono text-xs font-bold text-red-400">
-                Lap {dnfLaps}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="text-xs font-semibold uppercase tracking-wider text-white/35">
-            No race result yet
-          </div>
-        )}
       </div>
     </Link>
   );

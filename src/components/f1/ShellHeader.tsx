@@ -12,11 +12,18 @@ export function titleCase(name: string) {
     .trim();
 }
 
-export function ShellHeader({ crumbs }: { crumbs: { label: string; to?: any; params?: any; search?: any }[] }) {
+export function ShellHeader({
+  crumbs,
+}: {
+  crumbs: { label: string; to?: any; params?: any; search?: any }[];
+}) {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
-      <div className="mx-auto grid max-w-[1400px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2.5 sm:flex sm:flex-wrap sm:gap-x-3 sm:px-4 sm:py-3">
-        <Link to="/careers" className="flex min-w-0 items-center gap-2 text-sm font-black text-foreground hover:text-primary sm:shrink-0 sm:text-lg">
+      <div className="mx-auto grid max-w-[1400px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:flex sm:flex-wrap sm:gap-x-3 sm:px-4 sm:py-2">
+        <Link
+          to="/careers"
+          className="flex min-w-0 items-center gap-2 text-sm font-black text-foreground hover:text-primary sm:shrink-0 sm:text-lg"
+        >
           <Gauge className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
           <span className="truncate">F1 Telemetry</span>
         </Link>
@@ -26,7 +33,12 @@ export function ShellHeader({ crumbs }: { crumbs: { label: string; to?: any; par
               <span key={i} className="flex shrink-0 items-center gap-2">
                 {i > 0 && <span className="text-muted-foreground">/</span>}
                 {c.to ? (
-                  <Link to={c.to} params={c.params as any} search={c.search as any} className="whitespace-nowrap text-muted-foreground hover:text-foreground">
+                  <Link
+                    to={c.to}
+                    params={c.params as any}
+                    search={c.search as any}
+                    className="whitespace-nowrap text-muted-foreground hover:text-foreground"
+                  >
                     {c.label}
                   </Link>
                 ) : (
@@ -38,13 +50,20 @@ export function ShellHeader({ crumbs }: { crumbs: { label: string; to?: any; par
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <CareerChip />
-          <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0"><Link to="/" aria-label="Home" title="Home"><Home /></Link></Button>
-          <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0"><Link to="/settings" aria-label="Settings" title="Settings"><Settings2 /></Link></Button>
+          <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0">
+            <Link to="/" aria-label="Home" title="Home">
+              <Home />
+            </Link>
+          </Button>
+          <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0">
+            <Link to="/settings" aria-label="Settings" title="Settings">
+              <Settings2 />
+            </Link>
+          </Button>
           <UserMenu />
         </div>
       </div>
     </header>
-
   );
 }
 
@@ -57,20 +76,21 @@ function CareerChip() {
     <Link
       to="/careers"
       title="Switch career slot"
-      className="max-w-[80px] truncate rounded-md border border-primary/40 bg-primary/10 px-2 py-3 text-[11px] font-bold text-foreground hover:bg-primary/20 sm:max-w-[160px] sm:px-3 sm:text-xs"
+      className="max-w-[80px] truncate rounded-sm border border-border bg-[#0F1219] px-2 py-2 text-[10px] font-bold uppercase tracking-wide text-foreground hover:border-[#333A48] hover:bg-[#151923] sm:max-w-[160px] sm:px-3 sm:text-xs"
     >
       {label || "Career"}
     </Link>
   );
 }
 
-
 function UserMenu() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setName(displayNameFromSession(data.session)));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setName(displayNameFromSession(s)));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) =>
+      setName(displayNameFromSession(s)),
+    );
     return () => sub.subscription.unsubscribe();
   }, []);
   async function signOut() {
@@ -80,8 +100,19 @@ function UserMenu() {
   if (!name) return null;
   return (
     <div className="flex items-center gap-2">
-      <span className="hidden max-w-28 truncate text-xs font-semibold uppercase text-muted-foreground sm:inline">{name}</span>
-      <Button onClick={signOut} variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Sign out" title="Sign out"><LogOut /></Button>
+      <span className="hidden max-w-28 truncate text-xs font-semibold uppercase text-muted-foreground sm:inline">
+        {name}
+      </span>
+      <Button
+        onClick={signOut}
+        variant="ghost"
+        size="icon"
+        className="h-11 w-11 shrink-0"
+        aria-label="Sign out"
+        title="Sign out"
+      >
+        <LogOut />
+      </Button>
     </div>
   );
 }

@@ -4,18 +4,24 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { getActiveCareer } from "@/lib/career";
 import { trackMapUrl, trackMapFallbackUrl, trackSlug } from "@/lib/f1-shell";
+import { driverMatches, normalizeDriver } from "@/lib/driver-identity";
+import { decodePngtLap, readPngtArchive } from "@/lib/pngt-telemetry";
 import {
   replayPair,
   pointOnLine,
   trailOnLine,
   type Point,
   type QualiResult,
+  type RecordedSpeedTrace,
+  type ReplayDriver,
 } from "@/lib/quali-simulation";
 import { RacingLineActions } from "./RacingLineActions";
 import { resolveRacingLine, sharedRacingLine } from "@/lib/racing-lines";
 import { loadTrackData, saveTrackData } from "@/lib/track-cloud";
 import {
   liveDelta,
+  cornerTimeDeltas,
+  createRecordedSpeedTrace,
   progressAtTime,
   relativeSpeedMapColor,
   simulationFingerprint,
@@ -36,6 +42,48 @@ const mapPointAt = (svg: SVGSVGElement, clientX: number, clientY: number): Point
   return { x: (clientX - box.left) / box.width, y: (clientY - box.top) / box.height };
 };
 
+function recordedTraceForDriver(
+  archive: ReturnType<typeof readPngtArchive>,
+  driverName: string,
+  lapSeconds: number,
+): RecordedSpeedTrace | null {
+  const availableDrivers = archive.drivers.filter(
+    (driver) => driver.driver_index === archive.playerIndex || driver.is_telemetry_public,
+  );
+  const exactMatches = availableDrivers.filter(
+    (driver) => normalizeDriver(driver.name) === normalizeDriver(driverName),
+  );
+  const matches = availableDrivers.filter((driver) => driverMatches(driver.name, driverName));
+  const driver =
+    exactMatches.length === 1
+      ? exactMatches[0]
+      : exactMatches.length > 1
+        ? undefined
+        : matches.length === 1
+          ? matches[0]
+          : undefined;
+  if (!driver) return null;
+
+  const lap = driver.laps
+    .filter((entry) => entry.valid)
+    .sort(
+      (a, b) =>
+        Math.abs(a.lap_time_ms / 1000 - lapSeconds) -
+        Math.abs(b.lap_time_ms / 1000 - lapSeconds),
+    )[0];
+  if (!lap || Math.abs(lap.lap_time_ms / 1000 - lapSeconds) > 0.25) return null;
+
+  const telemetry = decodePngtLap(archive, driver.driver_index, lap.lap_number);
+  return createRecordedSpeedTrace({
+    timeSeconds: telemetry.timeSeconds,
+    speedsKmph: telemetry.speed,
+    lapSeconds,
+    trackLengthM: archive.trackLengthM,
+    lapNumber: lap.lap_number,
+    sessionUid: archive.sessionUid,
+  });
+}
+
 export function QualifyingSimulation({
   season,
   track,
@@ -48,6 +96,14 @@ export function QualifyingSimulation({
   const [sessions, setSessions] = useState<QualiSession[]>([]);
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("Loading qualifying sessions…");
+  const [recordedSpeeds, setRecordedSpeeds] = useState<{
+    sessionId: string;
+    player: RecordedSpeedTrace | null;
+    rival: RecordedSpeedTrace | null;
+  } | null>(null);
+  const [recordedSpeedsReady, setRecordedSpeedsReady] = useState(true);
+  const [recordedSpeedSessionId, setRecordedSpeedSessionId] = useState("");
+  const [recordedSpeedMessage, setRecordedSpeedMessage] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -132,13 +188,115 @@ export function QualifyingSimulation({
         : null,
     [session],
   );
+  useEffect(() => {
+    let active = true;
+    setRecordedSpeeds(null);
+    setRecordedSpeedSessionId(session?.id ?? "");
+    setRecordedSpeedsReady(!session || !pair);
+    setRecordedSpeedMessage("");
+    if (!session || !pair) return;
+
+    setRecordedSpeedsReady(false);
+    setRecordedSpeedMessage("Checking for full-lap telemetry speed traces…");
+    void (async () => {
+      try {
+        const { data: authData, error: authError } = await supabase.auth.getSession();
+        if (authError) throw authError;
+        const owner = authData.session?.user.id;
+        if (!owner) {
+          if (active)
+            setRecordedSpeedMessage(
+              "Sign in to load archived speed traces; the simulation will use geometry estimates.",
+            );
+          return;
+        }
+
+        const { data: archiveRow, error: archiveError } = await supabase
+          .from("telemetry_channel_archives")
+          .select("session_uid,object_path")
+          .eq("session_id", session.id)
+          .eq("user_id", owner)
+          .maybeSingle();
+        if (archiveError) throw archiveError;
+        if (!archiveRow) {
+          if (active)
+            setRecordedSpeedMessage(
+              "No PNGT archive for this qualifying session; using track-based speed estimates.",
+            );
+          return;
+        }
+
+        const { data: file, error: downloadError } = await supabase.storage
+          .from("telemetry-channel-archives")
+          .download(archiveRow.object_path);
+        if (downloadError) throw downloadError;
+        if (!file) throw new Error("The qualifying speed archive was not returned.");
+        const archive = readPngtArchive(new Uint8Array(await file.arrayBuffer()));
+        if (archive.sessionUid !== String(archiveRow.session_uid)) {
+          throw new Error("The speed archive does not match this qualifying session.");
+        }
+
+        const traces = {
+          player: recordedTraceForDriver(archive, pair.player.name, pair.player.lap),
+          rival: recordedTraceForDriver(archive, pair.rival.name, pair.rival.lap),
+        };
+        if (!active) return;
+        setRecordedSpeeds({ sessionId: session.id, ...traces });
+        setRecordedSpeedMessage(
+          traces.player && traces.rival
+            ? "Using recorded PNGT speed traces mapped by integrated distance onto the calibrated line."
+            : traces.player
+              ? "Using your recorded speed trace; rival speed is physics-estimated. Distance is integrated onto the calibrated line."
+              : traces.rival
+                ? "Using the rival's recorded speed trace; your speed is physics-estimated. Distance is integrated onto the calibrated line."
+                : "No matching full-lap traces; using track-based speed estimates.",
+        );
+      } catch (error) {
+        if (!active) return;
+        const detail = error instanceof Error ? error.message : String(error);
+        setRecordedSpeedMessage(
+          `Recorded speed unavailable: ${detail}. Using track-based speed estimates.`,
+        );
+      } finally {
+        if (active) setRecordedSpeedsReady(true);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [session, pair]);
+
+  const activePair = useMemo(() => {
+    if (!pair) return null;
+    const traces =
+      recordedSpeeds?.sessionId === session?.id ? recordedSpeeds : null;
+    const withTrace = (driver: ReplayDriver, trace: RecordedSpeedTrace | null | undefined) =>
+      trace
+        ? {
+            ...driver,
+            recordedSpeedTrace: trace,
+            topSpeedKmph: Math.max(...trace.speeds),
+            speedSource: "telemetry" as const,
+          }
+        : driver;
+    return {
+      player: withTrace(pair.player, traces?.player),
+      rival: withTrace(pair.rival, traces?.rival),
+    };
+  }, [pair, recordedSpeeds, session?.id]);
+  const speedDataReady =
+    recordedSpeedsReady && (!pair || recordedSpeedSessionId === session?.id);
   const duration = pair ? Math.max(pair.player.lap, pair.rival.lap) : 0;
   const fingerprint = useMemo(
     () =>
-      pair && line.length >= 3
-        ? simulationFingerprint(trackSlug(track), selected, line, [pair.player, pair.rival])
+      activePair && speedDataReady && line.length >= 3
+        ? simulationFingerprint(trackSlug(track), selected, line, [
+            activePair.player,
+            activePair.rival,
+          ])
         : "",
-    [pair, line, track, selected],
+    [activePair, speedDataReady, line, track, selected],
   );
   const solved = simulation?.fingerprint === fingerprint ? simulation : null;
   const speedRange = useMemo(() => {
@@ -176,7 +334,7 @@ export function QualifyingSimulation({
     setPlaying(false);
     setSimulation(null);
     setSyncStatus("");
-    if (!pair || !fingerprint) {
+    if (!activePair || !fingerprint) {
       setProfileStatus("");
       return;
     }
@@ -189,8 +347,8 @@ export function QualifyingSimulation({
           owner: data.session?.user.id ?? null,
           track: trackSlug(track),
           line,
-          player: pair.player,
-          rival: pair.rival,
+          player: activePair.player,
+          rival: activePair.rival,
           onSync: (message) => {
             if (active) setSyncStatus(message);
           },
@@ -209,8 +367,12 @@ export function QualifyingSimulation({
     return () => {
       active = false;
     };
-  }, [fingerprint, pair, line, track]);
+  }, [fingerprint, activePair, line, track]);
   const gap = solved ? liveDelta(elapsed, solved.player, solved.rival) : 0;
+  const cornerDeltas = useMemo(
+    () => (solved ? cornerTimeDeltas(solved.player, solved.rival) : []),
+    [solved],
+  );
   useEffect(() => {
     setPlaying(false);
     setElapsed(0);
@@ -269,10 +431,14 @@ export function QualifyingSimulation({
     }
   }
   const visibleLine = editing ? draft : line;
-  const dots = pair
+  const dots = activePair
     ? [
-        { ...pair.player, role: "You", className: "text-replay-player" },
-        { ...pair.rival, role: `P${pair.rival.position}`, className: "text-replay-rival" },
+        { ...activePair.player, role: "You", className: "text-replay-player" },
+        {
+          ...activePair.rival,
+          role: `P${activePair.rival.position}`,
+          className: "text-replay-rival",
+        },
       ]
     : [];
 
@@ -292,7 +458,7 @@ export function QualifyingSimulation({
           ))}
         </div>
         <span className="text-xs text-muted-foreground">
-          Uploaded lap times · recorded top speeds when available
+          Recorded speed traces when available · otherwise geometry-based estimates
         </span>
       </div>
       {status && (
@@ -303,6 +469,11 @@ export function QualifyingSimulation({
       {profileStatus && (
         <p className="mb-4 text-sm text-muted-foreground" role="status">
           {profileStatus}
+        </p>
+      )}
+      {recordedSpeedMessage && pair && (
+        <p className="mb-4 text-sm text-muted-foreground" role="status">
+          {recordedSpeedMessage}
         </p>
       )}
       {!status && !pair && (
@@ -516,6 +687,46 @@ export function QualifyingSimulation({
             </div>
           )}
 
+          {solved && pair && cornerDeltas.length > 0 && (
+            <section
+              className="rounded-md border border-border bg-background/60 px-3 py-2"
+              aria-label="Corner time comparison"
+            >
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Corner-by-corner time
+              </h3>
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                Curvature-defined windows vs {pair.rival.name}; positive means slower.
+              </p>
+              <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto">
+                {cornerDeltas.map(({ corner, deltaSeconds }, index) => (
+                  <div
+                    className="flex items-center justify-between gap-3 text-xs"
+                    key={corner}
+                  >
+                    <span>Corner {index + 1}</span>
+                    <span
+                      className={`font-mono tabular-nums ${
+                        deltaSeconds > 0.0005
+                          ? "text-destructive"
+                          : deltaSeconds < -0.0005
+                            ? "text-primary"
+                            : "text-muted-foreground"
+                      }`}
+                    >
+                      {deltaSeconds > 0.0005
+                        ? "+"
+                        : deltaSeconds < -0.0005
+                          ? "−"
+                          : "±"}
+                      {Math.abs(deltaSeconds).toFixed(3)}s
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <label className="block">
             <span className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">
               Lap position
@@ -568,10 +779,10 @@ export function QualifyingSimulation({
             <Thermometer />
             Speed map
           </Button>
-          {speedMap && speedRange && (
+          {solved && speedMap && speedRange && (
             <div className="space-y-1" aria-label="Estimated speed legend">
               <div className="flex justify-between text-[11px] text-muted-foreground">
-                <span>Estimated speed</span>
+                <span>{solved.player.source === "telemetry" ? "Recorded" : "Estimated"} speed</span>
                 <span>km/h</span>
               </div>
               <div className="quali-speed-legend h-2 w-full rounded-sm" />
@@ -608,7 +819,9 @@ export function QualifyingSimulation({
                   </div>
                   <div className="mt-1 flex flex-wrap justify-between gap-x-3 gap-y-1 pl-[18px] text-[10px] text-muted-foreground">
                     <span>
-                      {d.topSpeedKmph
+                      {d.recordedSpeedTrace
+                        ? `Recorded speed trace · Lap ${d.recordedSpeedTrace.lapNumber} · peak ${d.topSpeedKmph?.toFixed(1)} km/h`
+                        : d.topSpeedKmph
                         ? `Recorded ${d.topSpeedKmph.toFixed(1)} km/h · ${d.speedSource === "speed-trap" ? "speed trap" : "session peak"}`
                         : "Top speed estimated from track geometry"}
                     </span>

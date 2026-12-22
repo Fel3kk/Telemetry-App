@@ -5,6 +5,7 @@ describe("telemetry upload validation", () => {
   it("accepts supported, non-empty files up to 25 MB", () => {
     expect(telemetryFileError("race.JSON", 25 * 1024 * 1024)).toBe("");
     expect(telemetryFileError("practice.jsonl", 1024)).toBe("");
+    expect(telemetryFileError("race.pngt", 1024)).toBe("");
   });
 
   it("rejects unsupported, empty, and oversized files", () => {

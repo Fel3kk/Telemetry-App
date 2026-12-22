@@ -4,6 +4,7 @@ type HostMessage = {
   type?: string;
   status?: string;
   reason?: string;
+  sessions?: { session_id?: string | null; session_uid?: string | null }[];
   progress?: {
     phase: string;
     title: string;

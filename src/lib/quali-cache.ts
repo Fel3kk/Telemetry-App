@@ -16,9 +16,17 @@ function validProfile(value: unknown): value is SpeedProfile {
     p.times.every((t, i) => Number.isFinite(t) && (i === 0 ? t === 0 : t > p.times[i - 1])) &&
     p.times[120] === p.lap &&
     p.speeds?.length === 120 &&
-    p.speeds.every((n) => Number.isFinite(n) && n > 0) &&
+    p.speeds.every((n) => Number.isFinite(n) && n >= 0) &&
+    p.speeds.some((n) => n > 0) &&
     p.points?.length === 120 &&
     p.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) &&
+    p.radii?.length === 120 &&
+    p.radii.every((n) => Number.isFinite(n) && n > 0) &&
+    p.caps?.length === 120 &&
+    p.caps.every((n) => Number.isFinite(n) && n > 0) &&
+    Number.isFinite(p.distance) &&
+    p.distance > 0 &&
+    (p.source === "physics" || p.source === "telemetry") &&
     Array.isArray(p.corners) &&
     p.corners.every((i) => Number.isInteger(i) && i >= 0 && i < 120)
   );
