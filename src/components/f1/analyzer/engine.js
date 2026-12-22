@@ -614,6 +614,61 @@ const trackToFlag = {
   abu: "🇦🇪",
   "abu dhabi": "🇦🇪",
 };
+const trackToCountryCode = {
+  melbourne: "AUS",
+  shanghai: "CHN",
+  suzuka: "JPN",
+  sakhir: "BHR",
+  jeddah: "KSA",
+  miami: "USA",
+  imola: "ITA",
+  monaco: "MON",
+  catalunya: "ESP",
+  montreal: "CAN",
+  austria: "AUT",
+  silverstone: "GBR",
+  spa: "BEL",
+  hungaroring: "HUN",
+  zandvoort: "NED",
+  monza: "ITA",
+  madrid: "ESP",
+  baku: "AZE",
+  singapore: "SGP",
+  texas: "USA",
+  austin: "USA",
+  mexico: "MEX",
+  mexico_city: "MEX",
+  interlagos: "BRA",
+  brazil: "BRA",
+  las_vegas: "USA",
+  lasvegas: "USA",
+  "las vegas": "USA",
+  vegas: "USA",
+  losail: "QAT",
+  qatar: "QAT",
+  abu_dhabi: "UAE",
+  yas_marina: "UAE",
+  abu: "UAE",
+  "abu dhabi": "UAE",
+  austria_reverse: "AUT",
+  silverstone_reverse: "GBR",
+  zandvoort_reverse: "NED",
+  madring: "ESP",
+  sao_paulo: "BRA",
+  india: "IND",
+  hockenheim: "GER",
+  nurburgring: "GER",
+  istanbul: "TUR",
+  portimao: "POR",
+  sepang: "MAS",
+  sochi: "RUS",
+  paul_ricard: "FRA",
+  mugello: "ITA",
+  yeongam: "KOR",
+  kyalami: "RSA",
+  valencia: "ESP",
+  fuji: "JPN",
+};
 
 // Full race lap counts per track (100 % race distance) matching the F1 26 game calendar.
 const TRACK_RACE_LAPS = {
@@ -2496,9 +2551,7 @@ function renderSavedSessions(sessions) {
 
   displayGroups.forEach((group) => {
     const rep = group.rep;
-    const trackKey = (group.track_name || "").toLowerCase();
-    const flag = trackToFlag[trackKey] || "🏁";
-    const weatherIcon = determineWeatherIcon(rep);
+    const countryCode = trackToCountryCode[normalizeTrackName(group.track_name)] || "";
     // Aggregate badges across every session in the weekend.
     const agg = { grandSlam: false, win: false, pole: false, fl: false, dnf: false };
     group.sessions.forEach((s) => {
@@ -2509,10 +2562,22 @@ function renderSavedSessions(sessions) {
       if (b.fl) agg.fl = true;
       if (b.dnf) agg.dnf = true;
     });
+    const bestPodium = group.sessions
+      .filter(
+        (s) =>
+          ["race", "sprint"].includes((s.category || "").toLowerCase()) &&
+          !getSessionBadges(s).dnf,
+      )
+      .map((s) => Number(s.finishing_position ?? s.finishing_pos))
+      .filter((position) => Number.isInteger(position) && position > 1 && position <= 3)
+      .sort((a, b) => a - b)[0];
     const badgeHtml = [
       agg.grandSlam ? '<span class="result-tag mini tag-gs" title="Grand Slam">GS</span>' : "",
       agg.win ? '<span class="result-tag mini tag-w" title="Win">W</span>' : "",
       agg.fl ? '<span class="result-tag mini tag-fl" title="Fastest Lap">FL</span>' : "",
+      !agg.win && bestPodium
+        ? `<span class="result-tag mini tag-p" title="Podium">P${bestPodium}</span>`
+        : "",
       agg.dnf ? '<span class="result-tag mini tag-dnf" title="Did Not Finish">DNF</span>' : "",
     ].join("");
 
@@ -2542,23 +2607,38 @@ function renderSavedSessions(sessions) {
       .replace(/\s+/g, " ")
       .trim()
       .replace(/\b\w/g, (c) => c.toUpperCase());
+    const hasRaceResult = group.sessions.some((s) =>
+      ["race", "sprint"].includes((s.category || "").toLowerCase()),
+    );
+    const isNonRaceGroup = !hasRaceResult;
+    const sessionLabel = hasRaceResult
+      ? group.bucket
+      : group.sessions.some((s) => (s.category || "").toLowerCase() === "practice")
+        ? "Practice"
+        : rep.category || group.bucket;
 
     const card = document.createElement("div");
-    card.className = `session-row ${isActive ? "active" : ""}`;
+    card.className =
+      `session-row${isActive ? " active" : ""}` +
+      `${group.bucket === "Sprint" ? " is-sprint" : ""}` +
+      `${isNonRaceGroup ? " is-non-race" : ""}`;
     card.innerHTML = `
       <div class="sr-head">
-        <span class="flag-icon">${flag}</span>
+        <span class="sr-cat ${group.bucket === "Sprint" ? "is-sprint" : ""}${isNonRaceGroup ? " is-non-race" : ""}">${sessionLabel.toUpperCase()}</span>
+        ${badgeHtml ? `<span class="sr-tags">${badgeHtml}</span>` : ""}
+        <span class="sr-actions">
+          <button class="delete-btn" title="Delete weekend">Delete</button>
+          <button class="expand-btn" title="Show individual sessions" aria-label="Show individual sessions" aria-expanded="false"><span class="sr-chevron" aria-hidden="true"></span></button>
+        </span>
+      </div>
+      <div class="sr-track">
         <span class="sr-track-name">${trackLabel}</span>
-        <span class="sr-cat ${group.bucket === "Sprint" ? "is-sprint" : ""}">${group.bucket.toUpperCase()}</span>
+        ${countryCode ? `<span class="sr-country">${countryCode}</span>` : ""}
       </div>
       <div class="sr-meta">
-        <span class="sr-count">${group.sessions.length} SESSION${group.sessions.length === 1 ? "" : "S"}</span>
         <span class="sr-chips">${chips}</span>
-        <span class="sr-weather">${weatherIcon}</span>
+        <span class="sr-count">${group.sessions.length} SESSION${group.sessions.length === 1 ? "" : "S"}</span>
       </div>
-      ${badgeHtml ? `<div class="sr-tags">${badgeHtml}</div>` : ""}
-      <button class="delete-btn" title="Delete weekend">🗑️</button>
-      <button class="expand-btn" title="Show individual sessions">▾</button>
     `;
 
     card.querySelector(".delete-btn").onclick = async (e) => {
@@ -2584,7 +2664,7 @@ function renderSavedSessions(sessions) {
         row.innerHTML = `
           <span class="sr-sub-label">${label}</span>
           <span class="sr-sub-date">${when}</span>
-          <button class="sr-sub-del" title="Delete this session">🗑️</button>
+          <button class="sr-sub-del" title="Delete this session">Delete</button>
         `;
         row.querySelector(".sr-sub-del").onclick = async (e) => {
           e.stopPropagation();
@@ -2603,7 +2683,9 @@ function renderSavedSessions(sessions) {
       e.stopPropagation();
       const open = sublist.style.display === "none";
       sublist.style.display = open ? "block" : "none";
-      e.currentTarget.textContent = open ? "▴" : "▾";
+      e.currentTarget.setAttribute("aria-expanded", String(open));
+      e.currentTarget.title = open ? "Hide individual sessions" : "Show individual sessions";
+      e.currentTarget.classList.toggle("is-open", open);
     };
 
 

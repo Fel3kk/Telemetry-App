@@ -9,9 +9,7 @@ import {
   getSavedSeason,
   setSavedSeason,
   groupByTrack,
-  trackFlag,
-  trackMapUrl,
-  trackMapFallbackUrl,
+  trackCountryCode,
   trackSlug,
   titleCaseTrack,
   badgesFor,
@@ -283,7 +281,7 @@ function ShareButton({ season }: { season: number }) {
     try {
       const detailedSessions = await fetchSessions(season);
       const res = await shareSeasonStats(seasonSummary(detailedSessions, season));
-      setMsg(res === "shared" ? "Shared ✓" : "Image saved ✓");
+      setMsg(res === "shared" ? "Shared" : "Image saved");
     } catch {
       setMsg("Could not create the image");
     } finally {
@@ -337,10 +335,8 @@ function TrackCard({
   });
   const positions = sessions.map(racePosition).filter((n): n is number => !!n);
   const bestPos = positions.length ? Math.min(...positions) : null;
-  const [imgSrc, setImgSrc] = useState(trackMapUrl(track));
-  const [imgOk, setImgOk] = useState(true);
-  const triedFallback = useMemo(() => ({ v: false }), [track]);
   const display = titleCaseTrack(track);
+  const countryCode = trackCountryCode(track);
   const isSprint = category === "Sprint";
   const isPractice = category === "Practice";
   // Headline result: the race session with the best finish
@@ -370,30 +366,8 @@ function TrackCard({
       to="/season/$season/track/$track"
       params={{ season: String(season), track: trackSlug(track) }}
       search={{ cat: category }}
-      className="group relative isolate flex min-h-[176px] flex-col overflow-hidden rounded-md border border-border bg-[#0F1219] transition duration-200 hover:border-[#333A48] hover:bg-[#151923] sm:min-h-[210px]"
+      className="group relative isolate flex min-h-[120px] flex-col overflow-hidden rounded-md border border-border bg-[#0F1219] transition duration-200 hover:border-[#333A48] hover:bg-[#151923]"
     >
-      {/* Track map as a large, faded background layer */}
-      {imgOk ? (
-        <img
-          src={imgSrc}
-          alt=""
-          aria-hidden
-          loading="lazy"
-          decoding="async"
-          className="pointer-events-none absolute right-[-8%] top-10 -z-10 h-[68%] w-[82%] object-contain opacity-[0.28] saturate-[1.1] transition duration-300 group-hover:opacity-45"
-          onError={() => {
-            if (!triedFallback.v) {
-              triedFallback.v = true;
-              setImgSrc(trackMapFallbackUrl(track));
-            } else setImgOk(false);
-          }}
-        />
-      ) : (
-        <div className="pointer-events-none absolute -right-4 -top-6 -z-10 text-[9rem] leading-none opacity-10">
-          {trackFlag(track)}
-        </div>
-      )}
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[#080A0F]/25 via-transparent to-[#080A0F]/70" />
       <span
         className={
           "absolute inset-y-0 left-0 w-[2px] " +
@@ -401,8 +375,8 @@ function TrackCard({
         }
       />
 
-      <div className="flex items-center justify-between gap-2 px-3 pt-3">
-        <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 items-center gap-1.5 overflow-hidden px-3 pt-2.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {round != null && (
             <span className="border border-border bg-[#080A0F] px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums text-foreground/80">
               R{round}
@@ -421,7 +395,7 @@ function TrackCard({
             {category}
           </span>
         </div>
-        <div className="flex flex-wrap justify-end gap-1">
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
           {badgeAgg.gs && <Tag color="#c084fc">GS</Tag>}
           {badgeAgg.win && <Tag color="#ffd700">W</Tag>}
           {badgeAgg.fl && <Tag color="#a855f7">FL</Tag>}
@@ -430,64 +404,66 @@ function TrackCard({
         </div>
       </div>
 
-      <div className="mt-auto flex flex-col gap-2 px-3 pb-3 pt-5 sm:px-3.5">
-        <div className="flex items-center gap-2">
-          <span className="text-lg leading-none">{trackFlag(track)}</span>
-          <span className="min-w-0 text-base font-black uppercase tracking-tight text-foreground sm:text-lg">
+      <div className="flex min-h-0 flex-1 flex-col justify-center px-3 py-1">
+        <div className="min-w-0">
+          <span className="block truncate text-base font-black uppercase tracking-tight text-foreground sm:text-lg">
             {display}
           </span>
+          {countryCode && (
+            <span className="mt-0.5 block font-mono text-[9px] font-semibold tracking-[0.14em] text-muted-foreground">
+              {countryCode}
+            </span>
+          )}
         </div>
-        <div className="border-t border-border/70 pt-2">
+      </div>
+      <div className="mx-3 mb-2.5 flex items-end justify-between gap-2 border-t border-border/70 pt-2">
+        <div className="min-w-0">
           {fin ? (
-            <div className="flex items-end justify-between">
-              <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                {start != null && <span className="text-sm text-muted-foreground">P{start}</span>}
-                {start != null && <span className="text-white/30">→</span>}
-                <span
-                  className={
-                    "text-2xl font-black leading-none " +
-                    (fin === 1 ? "text-yellow-400" : fin <= 3 ? "text-orange-300" : "text-white")
-                  }
-                >
-                  P{fin}
-                </span>
-              </div>
-              {gained !== null && gained !== 0 && (
-                <span
-                  className={
-                    "rounded-sm px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums " +
-                    (gained > 0
-                      ? "bg-emerald-500/15 text-emerald-400"
-                      : "bg-red-500/15 text-red-400")
-                  }
-                >
-                  {gained > 0 ? `▲ +${gained}` : `▼ ${gained}`}
-                </span>
-              )}
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+              {start != null && <span className="text-xs text-muted-foreground">P{start}</span>}
+              {start != null && <span className="text-white/30">→</span>}
+              <span
+                className={
+                  "text-lg font-black leading-none " +
+                  (fin === 1 ? "text-yellow-400" : fin <= 3 ? "text-orange-300" : "text-white")
+                }
+              >
+                P{fin}
+              </span>
             </div>
           ) : dnfSession ? (
-            <div className="flex items-end justify-between">
-              <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                {dnfStart != null && (
-                  <span className="text-sm text-muted-foreground">P{dnfStart}</span>
-                )}
-                {dnfStart != null && <span className="text-white/30">→</span>}
-                <span className="text-2xl font-black leading-none text-red-400">DNF</span>
-              </div>
-              {dnfLaps != null && (
-                <span className="rounded-sm bg-red-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-red-400">
-                  Lap {dnfLaps}
-                </span>
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+              {dnfStart != null && (
+                <span className="text-xs text-muted-foreground">P{dnfStart}</span>
               )}
+              {dnfStart != null && <span className="text-white/30">→</span>}
+              <span className="text-lg font-black leading-none text-red-400">DNF</span>
             </div>
           ) : (
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
               No race result
             </div>
           )}
-          <div className="mt-1.5 font-mono text-[9px] tabular-nums uppercase text-muted-foreground">
-            {sessions.length} uploaded session{sessions.length === 1 ? "" : "s"}
-          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {gained !== null && gained !== 0 && (
+            <span
+              className={
+                "rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums " +
+                (gained > 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")
+              }
+            >
+              {gained > 0 ? `+${gained}` : `−${Math.abs(gained)}`}
+            </span>
+          )}
+          {dnfLaps != null && (
+            <span className="rounded-sm bg-red-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-red-400">
+              L{dnfLaps}
+            </span>
+          )}
+          <span className="whitespace-nowrap text-right font-mono text-[9px] tabular-nums uppercase text-muted-foreground">
+            {sessions.length} sess.
+          </span>
         </div>
       </div>
     </Link>

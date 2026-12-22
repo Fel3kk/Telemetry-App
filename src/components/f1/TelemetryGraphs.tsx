@@ -137,6 +137,12 @@ export function DetailedTelemetryTraces({
   track,
   cat,
   sessionId,
+  sessionLabel,
+  sessionCategory,
+  comparisonArchive = null,
+  comparisonSessionId = null,
+  comparisonSessionLabel = null,
+  comparisonLoading = false,
 }: {
   archive: PngtArchive | null;
   loading: boolean;
@@ -145,6 +151,12 @@ export function DetailedTelemetryTraces({
   track: string;
   cat?: string;
   sessionId: string;
+  sessionLabel?: string;
+  sessionCategory: string;
+  comparisonArchive?: PngtArchive | null;
+  comparisonSessionId?: string | null;
+  comparisonSessionLabel?: string | null;
+  comparisonLoading?: boolean;
 }) {
   const [driverIndex, setDriverIndex] = useState<number | null>(null);
   const [lapNumber, setLapNumber] = useState<number | null>(null);
@@ -167,6 +179,11 @@ export function DetailedTelemetryTraces({
   }, [sessionId, archive?.sessionUid]);
 
   useEffect(() => {
+    setComparisonLapNumber(null);
+    setVisibleWindow({ start: 0, end: 1 });
+  }, [comparisonSessionId, comparisonArchive?.sessionUid]);
+
+  useEffect(() => {
     setHoverReadout(null);
   }, [
     driverIndex,
@@ -187,14 +204,30 @@ export function DetailedTelemetryTraces({
     () => [...(driver?.laps ?? [])].sort((a, b) => a.lap_number - b.lap_number),
     [driver],
   );
+  const comparisonDriver = comparisonSessionId
+    ? (comparisonArchive?.drivers.find(
+        (entry) => entry.driver_index === comparisonArchive?.playerIndex,
+      ) ?? null)
+    : driver;
+  const comparisonDriverLaps = useMemo(
+    () =>
+      [...(comparisonDriver?.laps ?? [])].sort((a, b) => a.lap_number - b.lap_number),
+    [comparisonDriver],
+  );
   const lap =
     driverLaps.find((entry) => entry.lap_number === lapNumber) ??
     driverLaps.find((entry) => entry.is_good) ??
     driverLaps[0] ??
     null;
   const lapIndex = lap ? driverLaps.findIndex((entry) => entry.lap_number === lap.lap_number) : -1;
-  const comparisonLap =
-    driverLaps.find((entry) => entry.lap_number === comparisonLapNumber) ?? null;
+  const comparisonLap = comparisonSessionId
+    ? (
+        comparisonDriverLaps.find((entry) => entry.lap_number === comparisonLapNumber) ??
+        comparisonDriverLaps.find((entry) => entry.is_good) ??
+        comparisonDriverLaps[0] ??
+        null
+      )
+    : (driverLaps.find((entry) => entry.lap_number === comparisonLapNumber) ?? null);
 
   const decoded = useMemo(() => {
     if (!archive || !driver || !lap) return { telemetry: null, error: null };
@@ -211,10 +244,17 @@ export function DetailedTelemetryTraces({
     }
   }, [archive, driver, lap]);
   const decodedComparison = useMemo(() => {
-    if (!archive || !driver || !comparisonLap) return { telemetry: null, error: null };
+    const sourceArchive = comparisonSessionId ? comparisonArchive : archive;
+    if (!sourceArchive || !comparisonDriver || !comparisonLap) {
+      return { telemetry: null, error: null };
+    }
     try {
       return {
-        telemetry: decodePngtLap(archive, driver.driver_index, comparisonLap.lap_number),
+        telemetry: decodePngtLap(
+          sourceArchive,
+          comparisonDriver.driver_index,
+          comparisonLap.lap_number,
+        ),
         error: null,
       };
     } catch (decodeError) {
@@ -223,7 +263,7 @@ export function DetailedTelemetryTraces({
         error: decodeError instanceof Error ? decodeError.message : String(decodeError),
       };
     }
-  }, [archive, driver, comparisonLap]);
+  }, [archive, comparisonArchive, comparisonSessionId, comparisonDriver, comparisonLap]);
 
   const telemetry = decoded.telemetry;
   const comparisonTelemetry = decodedComparison.telemetry;
@@ -233,12 +273,30 @@ export function DetailedTelemetryTraces({
   );
   const minTime = maxTime * visibleWindow.start;
   const chartMaxTime = maxTime * visibleWindow.end;
-  const lapLabel = lap ? `Lap ${lap.lap_number}` : "Lap";
-  const comparisonLabel = comparisonLap ? `Lap ${comparisonLap.lap_number}` : "Comparison";
+  const comparisonSourceLabel = comparisonSessionLabel || sessionLabel;
+  const lapLabel = lap ? `${sessionLabel ? `${sessionLabel} · ` : ""}Lap ${lap.lap_number}` : "Lap";
+  const comparisonLabel = comparisonLap
+    ? `${comparisonSourceLabel ? `${comparisonSourceLabel} · ` : ""}Lap ${comparisonLap.lap_number}`
+    : "Comparison";
+  const sessionTypeLabel = sessionLabel?.split(" · ", 1)[0] ?? "";
+  const canUseLapForErs =
+    /^(race|sprint)$/i.test(sessionCategory) &&
+    !/qual|shootout|practice|time.?trial|^(q[123]|fp[123])$/i.test(sessionTypeLabel);
+  const comparisonArchiveUnavailable = Boolean(
+    comparisonSessionId && !comparisonLoading && !comparisonArchive,
+  );
+  const comparisonArchiveHasNoLaps = Boolean(
+    comparisonSessionId &&
+      !comparisonLoading &&
+      comparisonArchive &&
+      !comparisonDriverLaps.length,
+  );
   const selectLap = (nextLap: PngtLap | undefined) => {
     if (!nextLap) return;
     setLapNumber(nextLap.lap_number);
-    setComparisonLapNumber((selected) => (selected === nextLap.lap_number ? null : selected));
+    if (!comparisonSessionId) {
+      setComparisonLapNumber((selected) => (selected === nextLap.lap_number ? null : selected));
+    }
     setVisibleWindow({ start: 0, end: 1 });
   };
   const zoomBy = (factor: number) => {
@@ -496,7 +554,7 @@ export function DetailedTelemetryTraces({
               ? ` Solid: ${lapLabel}; dashed: ${comparisonLabel}.`
               : " Select another saved lap to compare."}
           </p>
-          {archive && driver && lap && !/quali|shootout/i.test(cat ?? "") && (
+          {archive && driver && lap && canUseLapForErs && (
             <div className="mt-2">
               {lap.valid ? (
                 <Link
@@ -585,26 +643,56 @@ export function DetailedTelemetryTraces({
               </button>
             </div>
             <label className="nt-field">
-              Compare with lap
+              {comparisonSessionId
+                ? `Compare with ${comparisonSessionLabel || "selected session"} lap`
+                : "Compare with lap"}
               <select
-                value={comparisonLapNumber ?? ""}
+                value={comparisonLap?.lap_number ?? ""}
+                disabled={comparisonLoading || Boolean(comparisonSessionId && !comparisonArchive)}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setComparisonLapNumber(value ? Number(value) : null);
                   setVisibleWindow({ start: 0, end: 1 });
                 }}
               >
-                <option value="">Off</option>
-                {driverLaps
-                  .filter((entry) => entry.lap_number !== lap.lap_number)
-                  .map((entry) => (
-                    <option key={entry.lap_number} value={entry.lap_number}>
-                      Lap {entry.lap_number} · {secondsToTime(entry.lap_time_ms / 1000)}
-                      {entry.is_good ? " · best" : ""}
+                {comparisonSessionId ? (
+                  comparisonDriverLaps.length ? (
+                    comparisonDriverLaps.map((entry) => (
+                      <option key={entry.lap_number} value={entry.lap_number}>
+                        Lap {entry.lap_number} · {secondsToTime(entry.lap_time_ms / 1000)}
+                        {entry.is_good ? " · best" : ""}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="">
+                      {comparisonLoading ? "Loading laps…" : "No detailed laps available"}
                     </option>
-                  ))}
+                  )
+                ) : (
+                  <>
+                    <option value="">Off</option>
+                    {driverLaps
+                      .filter((entry) => entry.lap_number !== lap.lap_number)
+                      .map((entry) => (
+                        <option key={entry.lap_number} value={entry.lap_number}>
+                          Lap {entry.lap_number} · {secondsToTime(entry.lap_time_ms / 1000)}
+                          {entry.is_good ? " · best" : ""}
+                        </option>
+                      ))}
+                  </>
+                )}
               </select>
             </label>
+            {comparisonArchiveUnavailable && (
+              <p className="self-end text-xs text-muted-foreground" role="status">
+                No detailed telemetry archive is saved for the comparison session.
+              </p>
+            )}
+            {comparisonArchiveHasNoLaps && (
+              <p className="self-end text-xs text-muted-foreground" role="status">
+                No detailed laps are available in the comparison archive.
+              </p>
+            )}
           </div>
         )}
       </div>
