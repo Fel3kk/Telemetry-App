@@ -1038,7 +1038,7 @@ window.addEventListener("resize", () => {
   }, 250);
 });
 
-const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+const UPLOAD_MAX_BYTES = 40 * 1024 * 1024;
 
 function uploadStatusEl() {
   let el = document.getElementById("uploadStatus");
@@ -1113,7 +1113,7 @@ async function handleFileUpload(e) {
     }
     if (file.size === 0) { row.status = "error"; row.msg = "File is empty."; continue; }
     if (file.size > UPLOAD_MAX_BYTES) {
-      row.status = "error"; row.msg = `Too large (${(file.size / 1048576).toFixed(1)} MB, max 25 MB).`; continue;
+      row.status = "error"; row.msg = `Too large (${(file.size / 1048576).toFixed(1)} MB, max 40 MB).`; continue;
     }
 
     let category = "Race";

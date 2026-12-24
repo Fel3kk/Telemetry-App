@@ -361,7 +361,7 @@ export function NativeTelemetryUpload({
         <p className="text-sm font-bold">Drop telemetry exports here</p>
         <p className="mt-1 text-xs text-muted-foreground">
           JSON, TXT, or JSONL summaries and matching PNGT archives. Select together or add the JSON
-          after the PNGT file · up to 25 MB each · Season {season}
+          after the PNGT file · up to 40 MB each · Season {season}
         </p>
         <button
           type="button"

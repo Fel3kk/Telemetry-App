@@ -253,7 +253,7 @@ function MainPage() {
             <DialogDescription>
               Drop JSON, TXT, or JSONL summaries and matching PNGT detail archives for Season{" "}
               {season}. You can select them together or choose the PNGT file first and add its JSON
-              summary next. Each file must be 25 MB or smaller.
+              summary next. Each file must be 40 MB or smaller.
             </DialogDescription>
           </DialogHeader>
           <NativeTelemetryUpload season={season} onSessionsUpdated={onUploadSessionsUpdated} />
