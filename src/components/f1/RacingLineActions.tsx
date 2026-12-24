@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { CloudUpload, Download, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { maskFromPixels, smoothOnTrack, smoothRacingLine, type TrackMask } from "@/lib/line-smooth";
+import {
+  maskFromPixels,
+  smoothOnTrack,
+  smoothRacingLinePreservingCorners,
+  type TrackMask,
+} from "@/lib/line-smooth";
 import { downloadRacingLineCollection, validRacingLine } from "@/lib/racing-lines";
 import { saveTrackData } from "@/lib/track-cloud";
 import { trackSlug } from "@/lib/f1-shell";
@@ -47,10 +52,10 @@ export function RacingLineActions({ track, mapUrl, line, onDraft }: Props) {
     setBusy(false);
     if (mask) {
       onDraft(smoothOnTrack(line, mask));
-      setMessage("Line smoothed and kept on the white track. Press again for more, then save it to your account.");
+      setMessage("Line smoothed; hairpins and chicanes are preserved. Save it to your account when ready.");
     } else {
-      onDraft(smoothRacingLine(line));
-      setMessage("Line smoothed, but the white track couldn't be read from this map — check it stays on the track.");
+      onDraft(smoothRacingLinePreservingCorners(line));
+      setMessage("Line smoothed with hairpins and chicanes preserved. Check it stays on the track.");
     }
   }
 
@@ -91,7 +96,7 @@ export function RacingLineActions({ track, mapUrl, line, onDraft }: Props) {
         <CloudUpload />Save line to my account
       </Button>
       <p className="text-xs text-muted-foreground">
-        AI smooth evens out wobbles in the line you drew while keeping it on the white track, and keeps the start/finish point. Save it to your account so it follows you to every device.
+        AI smooth evens out wobbles while protecting tight corners and the start/finish point. Save it to your account so it follows you to every device.
       </p>
       {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

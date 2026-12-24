@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getActiveCareer } from "@/lib/career";
-import { telemetryQueryErrorMessage, weekendSessionsQuery } from "@/lib/telemetry-queries";
+import {
+  telemetryDetailQuery,
+  telemetryQueryErrorMessage,
+  weekendSessionsQuery,
+} from "@/lib/telemetry-queries";
 import { supabase } from "@/lib/supabase";
 import { readPngtArchive } from "@/lib/pngt-telemetry";
 import { DetailedTelemetryTraces } from "@/components/f1/TelemetryGraphs";
@@ -149,6 +153,10 @@ export function NativeDetailedTelemetryPage({
   const comparisonSession =
     sessions.find((row) => row.id === comparisonSessionId && row.id !== session?.id) ?? null;
 
+  const sessionDetailsQuery = useQuery({
+    ...telemetryDetailQuery(session?.id ?? "", owner ?? "", career, season, track),
+    enabled: authReady && Boolean(owner && session?.id),
+  });
   const archiveQuery = useQuery({
     ...sessionArchiveQuery(owner, session?.id),
     enabled: authReady && Boolean(owner && session?.id),
@@ -164,8 +172,17 @@ export function NativeDetailedTelemetryPage({
   if (!owner) {
     return <p className="text-sm text-muted-foreground">Sign in to view detailed telemetry.</p>;
   }
-  if (sessionsQuery.error || archiveQuery.error || comparisonArchiveQuery.error) {
-    const error = sessionsQuery.error ?? archiveQuery.error ?? comparisonArchiveQuery.error;
+  if (
+    sessionsQuery.error ||
+    sessionDetailsQuery.error ||
+    archiveQuery.error ||
+    comparisonArchiveQuery.error
+  ) {
+    const error =
+      sessionsQuery.error ??
+      sessionDetailsQuery.error ??
+      archiveQuery.error ??
+      comparisonArchiveQuery.error;
     return (
       <p
         role="alert"
@@ -230,6 +247,7 @@ export function NativeDetailedTelemetryPage({
         sessionId={session.id}
         sessionLabel={sessionLabel(session)}
         sessionCategory={session.category}
+        raceStory={sessionDetailsQuery.data?.race_story ?? null}
         comparisonArchive={comparisonArchiveQuery.data ?? null}
         comparisonSessionId={comparisonSession?.id ?? null}
         comparisonSessionLabel={comparisonSession ? sessionLabel(comparisonSession) : null}

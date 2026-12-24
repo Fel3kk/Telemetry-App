@@ -30,6 +30,7 @@ function fixture() {
   const manifest = {
     mandatory_channels: {
       lap_time_ms: { encoding: { scale: 1, order: 1 } },
+      lap_distance: { encoding: { scale: 1, order: 2 } },
     },
     sensors: {
       throttle: { encoding: { scale: 0.1, order: 1 } },
@@ -44,6 +45,7 @@ function fixture() {
   const lapFiles = Object.fromEntries(
     [
       ["lap_time_ms", "<i2", [0, 100, 100]],
+      ["lap_distance", "<i2", [1, 0, 0]],
       ["throttle", "<i2", [0, 500, -200]],
       ["brake", "<i2", [0, 0, 1000]],
       ["speed", "|i1", [100, 10, -20]],
@@ -134,6 +136,7 @@ describe("PNGt telemetry decoding", () => {
     expect(archive.sessionUid).toBe("123");
     expect(archive.trackName).toBe("Brazil");
     expect(lap.timeSeconds).toEqual([0, 0.1, 0.2]);
+    expect(lap.lapDistanceM).toEqual([1, 2, 3]);
     expect(lap.throttle).toEqual([0, 50, 30]);
     expect(lap.brake).toEqual([0, 0, 100]);
     expect(lap.speed).toEqual([100, 110, 90]);

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   cornerTimeDeltas,
   cornerSpeedCap,
+  createRecordedPositionTrace,
   createRecordedSpeedTrace,
   estimateCornerRadii,
   liveDelta,
   PROFILE_VERSION,
+  progressAtRecordedPosition,
   progressAtTime,
   simulationFingerprint,
   solveSpeedProfile,
@@ -196,6 +198,29 @@ describe("qualifying physics", () => {
     expect(timeAtProgress(profile, 0.5)).toBeCloseTo(35, 6);
     expect(speedAtTime(profile, 35)).toBeCloseTo(216, 6);
   });
+  it("maps recorded lap distance to normalized line progress and rejects incomplete traces", () => {
+    const input = {
+      timeSeconds: [10, 11, 12],
+      lapDistanceM: [100, 2200, 4300],
+      lapSeconds: 2,
+      trackLengthM: 4200,
+      lapNumber: 1,
+      sessionUid: "session-uid",
+    };
+    const trace = createRecordedPositionTrace(input);
+    expect(trace).not.toBeNull();
+    if (!trace) throw new Error("Expected a complete recorded position trace.");
+    expect(trace.times).toHaveLength(121);
+    expect(progressAtRecordedPosition(trace, 0)).toBe(0);
+    expect(progressAtRecordedPosition(trace, 1)).toBeCloseTo(0.5, 6);
+    expect(progressAtRecordedPosition(trace, 2)).toBe(1);
+    expect(createRecordedPositionTrace({ ...input, lapDistanceM: [100, 4300, 4200] })).toBeNull();
+    expect(
+      simulationFingerprint("silverstone", "q3", line, [
+        { ...driver, recordedPositionTrace: trace },
+      ]),
+    ).not.toBe(simulationFingerprint("silverstone", "q3", line, [driver]));
+  });
   it("rejects recorded speed that disagrees with lap time or track distance", () => {
     const input = {
       timeSeconds: [0, 35, 70],
@@ -209,9 +234,7 @@ describe("qualifying physics", () => {
     expect(createRecordedSpeedTrace({ ...input, trackLengthM: 9000 })).toBeNull();
   });
   it("reports time lost through curvature-defined corner windows", () => {
-    const radii = Array.from({ length: 120 }, (_, i) =>
-      i >= 28 && i <= 32 ? 100 : 1500,
-    );
+    const radii = Array.from({ length: 120 }, (_, i) => (i >= 28 && i <= 32 ? 100 : 1500));
     const base: SpeedProfile = {
       version: PROFILE_VERSION,
       lap: 120,
@@ -229,9 +252,35 @@ describe("qualifying physics", () => {
       lap: 120.5,
       times: Array.from({ length: 121 }, (_, i) => i + (i >= 33 ? 0.5 : 0)),
     };
-    expect(cornerTimeDeltas(slower, base)).toEqual([
-      { corner: 30, deltaSeconds: 0.5 },
-    ]);
+    expect(cornerTimeDeltas(slower, base)).toEqual([{ corner: 30, deltaSeconds: 0.5 }]);
+    expect(cornerTimeDeltas(base, slower)).toEqual([{ corner: 30, deltaSeconds: -0.5 }]);
+  });
+  it("reports both gains and losses when corner pace differs within a lap", () => {
+    const radii = Array.from({ length: 120 }, (_, i) =>
+      (i >= 28 && i <= 32) || (i >= 88 && i <= 92) ? 100 : 1500,
+    );
+    const base: SpeedProfile = {
+      version: PROFILE_VERSION,
+      lap: 120,
+      times: Array.from({ length: 121 }, (_, i) => i),
+      speeds: Array(120).fill(100),
+      points: Array.from({ length: 120 }, () => ({ x: 0.5, y: 0.5 })),
+      radii,
+      caps: Array(120).fill(200),
+      corners: [30, 90],
+      distance: 12000,
+      source: "physics",
+    };
+    const mixedPace = {
+      ...base,
+      times: Array.from({ length: 121 }, (_, i) =>
+        i <= 28 ? i : i <= 33 ? 28 + (i - 28) * 1.1 : i <= 93 ? 33.5 + (i - 33) * (59.5 / 60) : i,
+      ),
+    };
+    const deltas = cornerTimeDeltas(mixedPace, base);
+    expect(deltas).toHaveLength(2);
+    expect(deltas[0]!.deltaSeconds).toBeGreaterThan(0);
+    expect(deltas[1]!.deltaSeconds).toBeLessThan(0);
   });
   it("reports live speed and same-point delta throughout playback", () => {
     const player = solveSpeedProfile(
@@ -297,9 +346,7 @@ describe("qualifying physics", () => {
           lap: 70,
           recordedSpeedTrace: {
             ...trace,
-            speeds: trace.speeds.map((speed, index) =>
-              index === 60 ? speed - 1 : speed,
-            ),
+            speeds: trace.speeds.map((speed, index) => (index === 60 ? speed - 1 : speed)),
           },
         },
       ]),

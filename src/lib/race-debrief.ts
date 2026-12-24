@@ -1,6 +1,7 @@
 // Pure race/quali pre-processing for the AI Race Engineer debrief and the
 // consistency score. Keeps the prompt small and the numbers deterministic.
 import { driverMatches } from "./driver-identity";
+import { raceOvertakeEventsFor } from "./telemetry-overtakes";
 
 export type DebriefLap = {
   lap: number;
@@ -613,6 +614,7 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
   });
 
   const story: DebriefRaceStory = s.race_story ?? {};
+  const overtakeEvents = raceOvertakeEventsFor(story);
   const player = String(story.player_name || s.driver_name || "").toUpperCase();
   const cls = story.classification ?? [];
   const resultBestLap = (entry: DebriefClassificationEntry): number | null => {
@@ -947,9 +949,9 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
       const t = lapSeconds(l.lap_time);
       return { lap: l.lap, time_s: t === null ? null : r3(t), lap_time: formatLapTime(t) };
     }),
-    overtakes_made: Array.isArray(story.overtakes_made) ? story.overtakes_made.length : null,
+    overtakes_made: Array.isArray(story.overtakes_made) ? overtakeEvents.made.length : null,
     overtakes_suffered: Array.isArray(story.overtakes_suffered)
-      ? story.overtakes_suffered.length
+      ? overtakeEvents.suffered.length
       : null,
     fastest_lap_of_race: story.fastest_lap
       ? { name: story.fastest_lap.name, time: story.fastest_lap.lap_time_str }
@@ -971,9 +973,9 @@ export function buildDebriefFacts(s: DebriefSession, weekend: DebriefSession[] =
     player_position_by_lap: (story.position_history ?? [])
       .map((p) => [num(p.lap), num(p.position)])
       .filter(([l, p]) => l !== null && p !== null),
-    overtakes_made_detail: Array.isArray(story.overtakes_made) ? story.overtakes_made.slice(0, 40) : [],
+    overtakes_made_detail: overtakeEvents.made.slice(0, 40),
     overtakes_suffered_detail: Array.isArray(story.overtakes_suffered)
-      ? story.overtakes_suffered.slice(0, 40)
+      ? overtakeEvents.suffered.slice(0, 40)
       : [],
     other_weekend_sessions: weekend.filter((w) => w !== s).map(buildWeekendSessionSummary),
   };

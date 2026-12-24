@@ -311,6 +311,15 @@ describe("debrief facts", () => {
           { lap: 1, position: 4 },
           { lap: 4, position: 2 },
         ],
+        overtakes_made: [
+          { lap: 2, opponent: "ALICE" },
+          { lap: 2, opponent: "Alice" },
+          { lap: 3, opponent: "ALICE" },
+        ],
+        overtakes_suffered: [
+          { lap: 3, opponent: "BOB" },
+          { lap: 3, opponent: "Bob" },
+        ],
         pace_delta: [
           { lap: 1, delta_ms: 5000 },
           { lap: 2, delta_ms: -100 },
@@ -320,6 +329,12 @@ describe("debrief facts", () => {
       },
     });
 
+    expect(facts.overtakes_made).toBe(2);
+    expect(facts.overtakes_suffered).toBe(1);
+    expect(facts.overtakes_made_detail).toEqual([
+      { lap: 2, opponent: "ALICE" },
+      { lap: 3, opponent: "ALICE" },
+    ]);
     expect(facts.race_comparison).toMatchObject({
       position: 2,
       position_gained: 2,

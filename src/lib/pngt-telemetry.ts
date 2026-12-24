@@ -34,6 +34,7 @@ export type PngtArchive = {
 
 export type PngtLapTelemetry = {
   timeSeconds: number[];
+  lapDistanceM?: number[];
   throttle: number[];
   brake: number[];
   speed: number[];
@@ -317,14 +318,16 @@ function decodeChannel(
   const scale = finiteNumber(encoding.scale, `${channel} scale`);
   const order = finiteNumber(encoding.order, `${channel} encoding order`);
   if (order === 0) return channelData.map((value) => value * scale);
-  if (order !== 1) {
+  if (order !== 1 && order !== 2) {
     throw new Error(`The ${channel} channel uses unsupported encoding order ${order}.`);
   }
 
   let previous = 0;
+  let accumulated = 0;
   return channelData.map((value) => {
     previous += value;
-    return previous * scale;
+    accumulated += previous;
+    return (order === 1 ? previous : accumulated) * scale;
   });
 }
 
@@ -361,20 +364,25 @@ export function decodePngtLap(
     "ers.deploy_mode",
     "ers.store_energy",
   ];
+  const channelNames = channels["lap_distance.npy"] ? ["lap_distance", ...names] : names;
   const decoded = Object.fromEntries(
-    names.map((name) => [name, decodeChannel(channels, archive.manifest, `${name}.npy`, name)]),
+    channelNames.map((name) => [
+      name,
+      decodeChannel(channels, archive.manifest, `${name}.npy`, name),
+    ]),
   ) as Record<string, number[]>;
 
   const sampleCount = decoded.lap_time_ms!.length;
   if (sampleCount !== driver.laps.find((lap) => lap.lap_number === lapNumber)?.num_points) {
     throw new Error(`Lap ${lapNumber} has an unexpected number of telemetry samples.`);
   }
-  if (names.some((name) => decoded[name]!.length !== sampleCount)) {
+  if (channelNames.some((name) => decoded[name]!.length !== sampleCount)) {
     throw new Error(`Lap ${lapNumber} has telemetry channels with mismatched sample counts.`);
   }
 
   return {
     timeSeconds: decoded.lap_time_ms!.map((value) => value / 1000),
+    ...(decoded.lap_distance ? { lapDistanceM: decoded.lap_distance } : {}),
     throttle: decoded.throttle!,
     brake: decoded.brake!,
     speed: decoded.speed!,

@@ -1,6 +1,18 @@
 import { driverMatches } from "./driver-identity";
 
-export type QualiResult = { name: string; position: number | string; best_lap?: string; q1?: string; q2?: string; q3?: string; s1?: string; s2?: string; s3?: string; top_speed_kmph?: number; speed_source?: "telemetry" | "speed-trap" };
+export type QualiResult = {
+  name: string;
+  position: number | string;
+  best_lap?: string;
+  q1?: string;
+  q2?: string;
+  q3?: string;
+  s1?: string;
+  s2?: string;
+  s3?: string;
+  top_speed_kmph?: number;
+  speed_source?: "telemetry" | "speed-trap";
+};
 export type RecordedSpeedTrace = {
   sessionUid: string;
   lapNumber: number;
@@ -8,7 +20,24 @@ export type RecordedSpeedTrace = {
   times: number[];
   speeds: number[];
 };
-export type ReplayDriver = { name: string; position: number; lap: number; sectors?: [number, number, number]; topSpeedKmph?: number; speedSource?: "telemetry" | "speed-trap"; recordedSpeedTrace?: RecordedSpeedTrace };
+export type RecordedPositionTrace = {
+  sessionUid: string;
+  lapNumber: number;
+  trackLengthM: number;
+  lapSeconds: number;
+  times: number[];
+  progress: number[];
+};
+export type ReplayDriver = {
+  name: string;
+  position: number;
+  lap: number;
+  sectors?: [number, number, number];
+  topSpeedKmph?: number;
+  speedSource?: "telemetry" | "speed-trap";
+  recordedSpeedTrace?: RecordedSpeedTrace;
+  recordedPositionTrace?: RecordedPositionTrace;
+};
 export type Point = { x: number; y: number };
 
 export function seconds(value: string | undefined): number | null {
@@ -26,13 +55,33 @@ function sectorsFor(r: QualiResult, lap: number): [number, number, number] | und
   return Math.abs(a + b + c - lap) <= 0.05 ? [a, b, c] : undefined;
 }
 
-export function replayPair(results: QualiResult[], playerName: string): { player: ReplayDriver; rival: ReplayDriver } | null {
-  const rows: ReplayDriver[] = results.map((r): ReplayDriver => {
-    const lap = seconds(r.best_lap || r.q3 || r.q2 || r.q1);
-    const validSpeed = typeof r.top_speed_kmph === "number" && Number.isFinite(r.top_speed_kmph) && r.top_speed_kmph >= 100 && r.top_speed_kmph <= 420;
-    return { name: r.name, position: Number(r.position), lap: lap ?? 0, sectors: lap ? sectorsFor(r, lap) : undefined,
-      ...(validSpeed ? { topSpeedKmph: r.top_speed_kmph, speedSource: r.speed_source === "speed-trap" ? "speed-trap" as const : "telemetry" as const } : {}) };
-  }).filter((r: ReplayDriver) => !!r.name && r.lap >= 30 && r.lap <= 200 && r.position > 0);
+export function replayPair(
+  results: QualiResult[],
+  playerName: string,
+): { player: ReplayDriver; rival: ReplayDriver } | null {
+  const rows: ReplayDriver[] = results
+    .map((r): ReplayDriver => {
+      const lap = seconds(r.best_lap || r.q3 || r.q2 || r.q1);
+      const validSpeed =
+        typeof r.top_speed_kmph === "number" &&
+        Number.isFinite(r.top_speed_kmph) &&
+        r.top_speed_kmph >= 100 &&
+        r.top_speed_kmph <= 420;
+      return {
+        name: r.name,
+        position: Number(r.position),
+        lap: lap ?? 0,
+        sectors: lap ? sectorsFor(r, lap) : undefined,
+        ...(validSpeed
+          ? {
+              topSpeedKmph: r.top_speed_kmph,
+              speedSource:
+                r.speed_source === "speed-trap" ? ("speed-trap" as const) : ("telemetry" as const),
+            }
+          : {}),
+      };
+    })
+    .filter((r: ReplayDriver) => !!r.name && r.lap >= 30 && r.lap <= 200 && r.position > 0);
   const player = rows.find((r) => driverMatches(r.name, playerName));
   if (!player) return null;
   const rival = rows.find((r) => r.position === (player.position === 1 ? 2 : 1));
@@ -40,7 +89,11 @@ export function replayPair(results: QualiResult[], playerName: string): { player
 }
 
 /** Progress 0..1 along the lap; with sectors, each third of the line takes that sector's time. */
-export function lapProgress(elapsed: number, lap: number, sectors?: [number, number, number]): number {
+export function lapProgress(
+  elapsed: number,
+  lap: number,
+  sectors?: [number, number, number],
+): number {
   if (!(lap > 0)) return 0;
   if (!sectors) return Math.max(0, Math.min(1, elapsed / lap));
   let t = Math.max(0, elapsed);
@@ -70,12 +123,17 @@ export function pointOnLine(points: Point[], progress: number): Point {
   if (points.length === 0) return { x: 0.5, y: 0.5 };
   if (points.length === 1) return points[0];
   const closed = [...points, points[0]];
-  const lengths = closed.slice(1).map((p, i) => Math.hypot(p.x - closed[i].x, (p.y - closed[i].y) * 608 / 1080));
+  const lengths = closed
+    .slice(1)
+    .map((p, i) => Math.hypot(p.x - closed[i].x, ((p.y - closed[i].y) * 608) / 1080));
   let distance = lengths.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, progress));
   for (let i = 0; i < lengths.length; i++) {
     if (distance <= lengths[i] || i === lengths.length - 1) {
       const f = lengths[i] > 0 ? distance / lengths[i] : 0;
-      return { x: closed[i].x + (closed[i + 1].x - closed[i].x) * f, y: closed[i].y + (closed[i + 1].y - closed[i].y) * f };
+      return {
+        x: closed[i].x + (closed[i + 1].x - closed[i].x) * f,
+        y: closed[i].y + (closed[i + 1].y - closed[i].y) * f,
+      };
     }
     distance -= lengths[i];
   }

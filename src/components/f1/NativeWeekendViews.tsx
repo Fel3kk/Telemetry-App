@@ -10,6 +10,7 @@ import {
   weekendAnalysisQuery,
   weekendSessionsQuery,
 } from "@/lib/telemetry-queries";
+import { collapseOvertakeEvents, type LapOvertakeEvent } from "@/lib/telemetry-overtakes";
 import { supabase } from "@/lib/supabase";
 
 type Row = Record<string, unknown>;
@@ -1201,8 +1202,8 @@ export function NativeWeekendViews({
       startingPosition !== null && finishingPosition !== null
         ? startingPosition - finishingPosition
         : null;
-    const overtakesMade = rows(story.overtakes_made);
-    const overtakesSuffered = rows(story.overtakes_suffered);
+    const overtakesMade = collapseOvertakeEvents(story.overtakes_made);
+    const overtakesSuffered = collapseOvertakeEvents(story.overtakes_suffered);
     const fastestLap = isRow(story.fastest_lap) ? story.fastest_lap : null;
     const stints = stintRows.map(stintDetails);
     const podiumDrivers = rows(story.podium)
@@ -1253,7 +1254,7 @@ export function NativeWeekendViews({
       string,
       { name: string; made: number; lost: number; count: number }
     >();
-    const addBattles = (events: Row[], kind: "made" | "lost") => {
+    const addBattles = (events: LapOvertakeEvent[], kind: "made" | "lost") => {
       events.forEach((event) => {
         const name = text(event.opponent, "Unknown rival");
         const key = name.trim().toLowerCase();
@@ -1592,7 +1593,8 @@ export function NativeWeekendViews({
             <div className="mb-4">
               <h2 className="text-sm font-bold">Overtakes & battles</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Passing moves by lap; rivals count includes both passes and positions lost.
+                Same-rival records on a lap count as one move; rapid side-by-side swaps have no
+                separate timing in the session data.
               </p>
             </div>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(14rem,1fr)]">

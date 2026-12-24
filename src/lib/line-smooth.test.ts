@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { maskFromPixels, smoothOnTrack } from "./line-smooth";
-import { smoothRacingLine } from "./line-smooth";
+import { smoothRacingLine, smoothRacingLinePreservingCorners } from "./line-smooth";
 
 describe("smoothRacingLine", () => {
   it("uses the same periodic smoothing at the seam as elsewhere", () => {
@@ -17,6 +17,44 @@ describe("smoothRacingLine", () => {
     expect(out).toHaveLength(20);
     expect(out[0]).toEqual(pts[0]);
     expect(Math.abs(out[5].x - 0.5)).toBeLessThan(0.1);
+  });
+
+  it("preserves hairpin and chicane apexes while smoothing the rest of the line", () => {
+    const hairpin = [
+      { x: 0.1, y: 0.3 }, { x: 0.2, y: 0.3 }, { x: 0.3, y: 0.3 },
+      { x: 0.4, y: 0.3 }, { x: 0.5, y: 0.3 }, { x: 0.6, y: 0.3 },
+      { x: 0.65, y: 0.4 }, { x: 0.65, y: 0.5 }, { x: 0.6, y: 0.6 },
+      { x: 0.5, y: 0.65 }, { x: 0.4, y: 0.65 }, { x: 0.3, y: 0.65 },
+      { x: 0.2, y: 0.65 }, { x: 0.1, y: 0.65 }, { x: 0.1, y: 0.55 },
+      { x: 0.1, y: 0.45 }, { x: 0.1, y: 0.35 },
+    ];
+    const chicane = [
+      { x: 0.1, y: 0.25 }, { x: 0.25, y: 0.25 }, { x: 0.35, y: 0.25 },
+      { x: 0.42, y: 0.4 }, { x: 0.5, y: 0.55 }, { x: 0.58, y: 0.4 },
+      { x: 0.65, y: 0.25 }, { x: 0.72, y: 0.1 }, { x: 0.79, y: 0.25 },
+      { x: 0.86, y: 0.4 }, { x: 0.9, y: 0.25 }, { x: 0.9, y: 0.65 },
+      { x: 0.7, y: 0.8 }, { x: 0.5, y: 0.8 }, { x: 0.3, y: 0.8 },
+      { x: 0.1, y: 0.65 },
+    ];
+    const smoothHairpin = smoothRacingLinePreservingCorners(hairpin);
+    const smoothChicane = smoothRacingLinePreservingCorners(chicane);
+    const whiteTrackPixels = new Uint8ClampedArray(100 * 100 * 4);
+    for (let index = 0; index < whiteTrackPixels.length; index += 4) {
+      whiteTrackPixels[index] = 255;
+      whiteTrackPixels[index + 1] = 255;
+      whiteTrackPixels[index + 2] = 255;
+      whiteTrackPixels[index + 3] = 255;
+    }
+    const smoothOnWhiteTrack = smoothOnTrack(
+      hairpin,
+      maskFromPixels(whiteTrackPixels, 100, 100),
+    );
+
+    expect(smoothHairpin[7]).toEqual(hairpin[7]);
+    expect(smoothChicane[4]).toEqual(chicane[4]);
+    expect(smoothChicane[7]).toEqual(chicane[7]);
+    expect(smoothOnWhiteTrack[7]).toEqual(hairpin[7]);
+    expect(smoothHairpin[1]).not.toEqual(hairpin[1]);
   });
 });
 

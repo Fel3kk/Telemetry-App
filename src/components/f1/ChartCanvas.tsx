@@ -9,6 +9,8 @@ import {
 
 Chart.register(...registerables);
 
+const EMPTY_PLUGINS: Plugin[] = [];
+
 const palette: Record<string, string> = {
   "#667eea": "#4ea0ff",
   "rgba(102,126,234,0.1)": "rgba(78,160,255,0.14)",
@@ -69,7 +71,7 @@ const polish: Plugin = {
         dataset.tension = 0.18;
         dataset.borderWidth = 1.8;
         dataset.pointRadius = 0;
-        dataset.pointHoverRadius = 5;
+        dataset.pointHoverRadius ??= 5;
         dataset.pointHoverBorderWidth = 2;
         dataset.pointHoverBackgroundColor ??= "#fff";
         dataset.pointHoverBorderColor ??= dataset.borderColor;
@@ -135,7 +137,7 @@ Object.assign(Chart.defaults.plugins.tooltip, {
 
 export function ChartCanvas({
   config,
-  plugins = [],
+  plugins = EMPTY_PLUGINS,
   className = "",
 }: {
   config: ChartConfiguration;
@@ -148,7 +150,10 @@ export function ChartCanvas({
     if (!canvas) return;
     const context = canvas.getContext("2d");
     if (!context) return;
-    const chart = new Chart(context, { ...config, plugins });
+    const chart = new Chart(context, {
+      ...config,
+      plugins: [...(config.plugins ?? []), ...plugins],
+    });
     return () => chart.destroy();
   }, [config, plugins]);
   return <canvas ref={ref} className={className} role="img" />;
