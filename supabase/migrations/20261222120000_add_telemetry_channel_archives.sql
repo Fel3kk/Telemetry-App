@@ -3,7 +3,7 @@ values (
   'telemetry-channel-archives',
   'telemetry-channel-archives',
   false,
-  26214400,
+  41943040,
   array['application/octet-stream']::text[]
 )
 on conflict (id) do update

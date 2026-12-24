@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   coverage,
+  ersModePresentation,
   ersSegmentsFromTelemetry,
   ersTelemetrySlotId,
+  isDefaultErsModeName,
   projectOnLine,
   segmentSpan,
   sliceLine,
   nudge,
   isMapTap,
   isValidTrackNote,
+  throttleGradientColor,
+  throttleLiftSegmentsFromTelemetry,
 } from "./ers-map";
 
 // A square on a 1080x608 map scaled so every side has equal real length.
@@ -22,6 +26,48 @@ const SQUARE = [
 ];
 
 describe("ERS map geometry", () => {
+  it("uses the requested labels for telemetry-generated ERS modes", () => {
+    expect([0, 1, 2, 3].map((mode) => ersModePresentation(mode).name)).toEqual([
+      "None",
+      "Medium",
+      "Hotlap",
+      "Boost",
+    ]);
+    expect(isDefaultErsModeName(1, "Medium · Mode 1")).toBe(true);
+    expect(isDefaultErsModeName(1, "My custom label")).toBe(false);
+  });
+
+  it("maps the full throttle trace onto lap distance and clamps full throttle to the 99% gradient", () => {
+    const segments = throttleLiftSegmentsFromTelemetry({
+      timeSeconds: [0, 20, 40, 60, 80],
+      speedsKmph: Array(5).fill(202.5),
+      throttlePercent: [100, 10, 50, 100, 100],
+      lapTimeSeconds: 80,
+      trackLengthM: 4500,
+    });
+
+    expect(segments).toEqual([
+      { throttlePercent: 10, start: 0.25, end: 0.5 },
+      { throttlePercent: 50, start: 0.5, end: 0.75 },
+      { throttlePercent: 99, start: 0.75, end: 0.25 },
+    ]);
+    expect(throttleGradientColor(0)).toBe("#00e5ff");
+    expect(throttleGradientColor(50)).toBe("#ffe600");
+    expect(throttleGradientColor(99)).toBe("#ff1744");
+  });
+
+  it("rejects throttle samples outside the recorded input range", () => {
+    expect(() =>
+      throttleLiftSegmentsFromTelemetry({
+        timeSeconds: [0, 40, 80],
+        speedsKmph: [202.5, 202.5, 202.5],
+        throttlePercent: [0, 101, 100],
+        lapTimeSeconds: 80,
+        trackLengthM: 4500,
+      }),
+    ).toThrow("invalid throttle samples");
+  });
+
   it("uses a stable slot identity for the same telemetry session, driver, and lap", () => {
     const first = ersTelemetrySlotId("race", "session-123", 4, 8);
     expect(ersTelemetrySlotId("race", "session-123", 4, 8)).toBe(first);

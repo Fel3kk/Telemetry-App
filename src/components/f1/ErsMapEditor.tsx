@@ -14,8 +14,26 @@ import { loadTrackData, saveTrackData } from "@/lib/track-cloud";
 import { supabase } from "@/lib/supabase";
 import { RacingLineActions } from "./RacingLineActions";
 import {
-  coverage, ersKeys, ersModePresentation, ersSegmentsFromTelemetry, ersTelemetrySlotId, isValidSegment, isMapTap, nudge, pointAtProgress, projectOnLine, segmentSpan, sliceLine,
-  type ErsColor, type ErsMode, type ErsSegment, type ErsTrackNote, type ErsSlotMeta,
+  coverage,
+  ersKeys,
+  ersModePresentation,
+  ersSegmentsFromTelemetry,
+  ersTelemetrySlotId,
+  isDefaultErsModeName,
+  isValidSegment,
+  isMapTap,
+  nudge,
+  pointAtProgress,
+  projectOnLine,
+  segmentSpan,
+  sliceLine,
+  throttleGradientColor,
+  throttleLiftSegmentsFromTelemetry,
+  type ErsColor,
+  type ErsMode,
+  type ErsSegment,
+  type ErsTrackNote,
+  type ErsSlotMeta,
   isValidTrackNote,
 } from "@/lib/ers-map";
 
@@ -69,7 +87,7 @@ function recolorGeneratedModePalette(palette: ErsColor[]): ErsColor[] {
     const match = color.id.match(/^telemetry-ers-mode-([0-3])$/);
     if (!match) return color;
     const modeCode = Number(match[1]);
-    if (color.name !== `Mode ${modeCode}`) return color;
+    if (!isDefaultErsModeName(modeCode, color.name)) return color;
     changed = true;
     const presentation = ersModePresentation(modeCode);
     return { ...color, name: presentation.name, color: presentation.color };
@@ -291,6 +309,35 @@ export function ErsMapEditor({
   const fastestSourceLap = [...sourceLaps].sort((a, b) => a.lap_time_ms - b.lap_time_ms)[0];
   const sourceLap =
     sourceLaps.find((lap) => lap.lap_number === Number(sourceLapNumber)) ?? fastestSourceLap;
+  const throttleMap = useMemo(() => {
+    if (!sourceArchive || !sourceDriver || !sourceLap) return null;
+    try {
+      const telemetry = decodePngtLap(
+        sourceArchive,
+        sourceDriver.driver_index,
+        sourceLap.lap_number,
+      );
+      return {
+        segments: throttleLiftSegmentsFromTelemetry({
+          timeSeconds: telemetry.timeSeconds,
+          speedsKmph: telemetry.speed,
+          throttlePercent: telemetry.throttle,
+          lapTimeSeconds: sourceLap.lap_time_ms / 1000,
+          trackLengthM: sourceArchive.trackLengthM,
+        }),
+        error: "",
+      };
+    } catch (telemetryError) {
+      console.error("Could not create the throttle lift map from telemetry.", telemetryError);
+      return {
+        segments: [],
+        error:
+          telemetryError instanceof Error
+            ? telemetryError.message
+            : "Could not create a throttle lift map from this telemetry lap.",
+      };
+    }
+  }, [sourceArchive, sourceDriver, sourceLap]);
   const sourceSlotId =
     sourceSession && sourceDriver && sourceLap
       ? ersTelemetrySlotId(
@@ -360,7 +407,7 @@ export function ErsMapEditor({
         const presentation = ersModePresentation(modeCode);
         const existing = nextPalette.find((color) => color.id === presentation.id);
         if (existing) {
-          if (existing.name === `Mode ${modeCode}`) {
+          if (isDefaultErsModeName(modeCode, existing.name)) {
             const existingIndex = nextPalette.indexOf(existing);
             nextPalette[existingIndex] = {
               ...existing,
@@ -421,8 +468,16 @@ export function ErsMapEditor({
   useEffect(() => {
     const p = readJson<ErsColor[]>(ersKeys.palette, []);
     const valid = Array.isArray(p) ? p.filter((c) => c && c.id && c.name && /^#[0-9a-f]{6}$/i.test(c.color)) : [];
-    setPalette(valid);
-    setActiveColor((cur) => cur || valid[0]?.id || "");
+    const updated = recolorGeneratedModePalette(valid);
+    setPalette(updated);
+    setActiveColor((cur) => cur || updated[0]?.id || "");
+    if (updated !== valid) {
+      try {
+        localStorage.setItem(ersKeys.palette, JSON.stringify(updated));
+      } catch {
+        setError("Couldn't save updated ERS mode names on this device.");
+      }
+    }
     setLine(loadLine(track));
     setImage(trackMapUrl(track));
     setImageFailed(false);
@@ -440,7 +495,15 @@ export function ErsMapEditor({
         if (savedLine) setLine(resolveRacingLine(track, savedLine));
         if (bundle) {
           writeBundleToDevice(slug, bundle);
-          const p2 = readJson<ErsColor[]>(ersKeys.palette, []);
+          const savedPalette = readJson<ErsColor[]>(ersKeys.palette, []);
+          const p2 = recolorGeneratedModePalette(savedPalette);
+          if (p2 !== savedPalette) {
+            try {
+              localStorage.setItem(ersKeys.palette, JSON.stringify(p2));
+            } catch {
+              setError("Couldn't save updated ERS mode names on this device.");
+            }
+          }
           setPalette(p2);
           setActiveColor((cur) => cur || p2[0]?.id || "");
           setCloudTick((t) => t + 1);
@@ -875,6 +938,48 @@ export function ErsMapEditor({
               </div>
             </div>
           )}
+
+          <figure className="mt-6 space-y-2 border-t border-border pt-4" aria-label="Throttle lift map">
+            <figcaption>
+              <h2 className="text-sm font-semibold">Throttle lift map</h2>
+              <p className="text-xs text-muted-foreground">
+                Derived from the selected telemetry lap and aligned by speed to the calibrated racing line.
+              </p>
+            </figcaption>
+            {line.length < 3 ? (
+              <p className="text-sm text-muted-foreground">Calibrate a racing line to display throttle inputs on the track.</p>
+            ) : throttleMap?.error ? (
+              <p className="text-sm text-destructive" role="alert">{throttleMap.error}</p>
+            ) : !throttleMap ? (
+              <p className="text-sm text-muted-foreground">Choose a saved telemetry lap under “Create from telemetry” to display lifting.</p>
+            ) : (
+              <>
+                <div className="relative aspect-[1080/608] overflow-hidden rounded-lg border border-border bg-card">
+                  {!imageFailed && <img src={image} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-fill opacity-40" />}
+                  <svg viewBox="0 0 1080 608" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" role="img" aria-label={`Throttle lift map for lap ${sourceLap?.lap_number ?? ""}`}>
+                    <polyline points={toSvg([...line, line[0]])} fill="none" stroke="currentColor" strokeOpacity="0.65" strokeWidth="5" strokeDasharray="2 10" strokeLinecap="round" className="text-foreground" />
+                    {throttleMap.segments.map((segment, index) => (
+                      <polyline
+                        key={`${segment.throttlePercent}-${segment.start}-${index}`}
+                        points={toSvg(sliceLine(line, segment.start, segment.end))}
+                        fill="none"
+                        stroke={throttleGradientColor(segment.throttlePercent)}
+                        strokeWidth="12"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                  </svg>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Throttle gradient legend">
+                  <span>99%</span>
+                  <span className="h-3 w-36 rounded-full" style={{ background: "linear-gradient(to right, #ff1744, #ffe600, #00e5ff)" }} aria-hidden="true" />
+                  <span>0%</span>
+                  <span className="text-muted-foreground">Half lift is around 50%; lower throttle indicates more lift.</span>
+                </div>
+              </>
+            )}
+          </figure>
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 border-t border-border pt-4 lg:border-t-0 lg:border-l lg:pl-4 lg:pt-0" aria-label="ERS map controls">

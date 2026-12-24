@@ -8,15 +8,30 @@ export type ErsColor = { id: string; name: string; color: string };
 export type ErsSegment = { id: string; colorId: string; start: number; end: number };
 export type ErsTrackNote = { id: string; progress: number; text: string };
 export type ErsSlotMeta = { id: string; name: string };
+export type ErsThrottleSegment = {
+  throttlePercent: number;
+  start: number;
+  end: number;
+};
 
 export function ersModePresentation(mode: number): ErsColor {
   const styles: Record<number, ErsColor> = {
-    0: { id: "telemetry-ers-mode-0", name: "None · Mode 0", color: "#a3a3a3" },
-    1: { id: "telemetry-ers-mode-1", name: "Medium · Mode 1", color: "#ffd60a" },
-    2: { id: "telemetry-ers-mode-2", name: "Mode 2", color: "#a855f7" },
-    3: { id: "telemetry-ers-mode-3", name: "Boost · Mode 3", color: "#ff2d55" },
+    0: { id: "telemetry-ers-mode-0", name: "None", color: "#a3a3a3" },
+    1: { id: "telemetry-ers-mode-1", name: "Medium", color: "#ffd60a" },
+    2: { id: "telemetry-ers-mode-2", name: "Hotlap", color: "#a855f7" },
+    3: { id: "telemetry-ers-mode-3", name: "Boost", color: "#ff2d55" },
   };
   return styles[mode] ?? { id: `telemetry-ers-mode-${mode}`, name: `Mode ${mode}`, color: "#a855f7" };
+}
+
+export function isDefaultErsModeName(mode: number, name: string): boolean {
+  const previousNames: Record<number, string> = {
+    0: "None · Mode 0",
+    1: "Medium · Mode 1",
+    2: "Mode 2",
+    3: "Boost · Mode 3",
+  };
+  return name === ersModePresentation(mode).name || name === `Mode ${mode}` || name === previousNames[mode];
 }
 
 export function ersTelemetrySlotId(
@@ -65,37 +80,42 @@ export function segmentSpan(start: number, end: number): number {
 
 export type ErsModeSegment = { mode: number; start: number; end: number };
 
-/** Map sampled ERS mode codes to lap progress using integrated speed, not GPS coordinates. */
-export function ersSegmentsFromTelemetry({
+function telemetryValueSegmentsFromTelemetry({
   timeSeconds,
   speedsKmph,
-  modes,
+  values,
   lapTimeSeconds,
   trackLengthM,
+  valueName,
+  isValidValue,
+  bins = 600,
 }: {
   timeSeconds: number[];
   speedsKmph: number[];
-  modes: number[];
+  values: number[];
   lapTimeSeconds: number;
   trackLengthM: number;
-}): ErsModeSegment[] {
+  valueName: string;
+  isValidValue: (value: number) => boolean;
+  bins?: number;
+}): { value: number; start: number; end: number }[] {
   if (
     timeSeconds.length < 3 ||
     timeSeconds.length !== speedsKmph.length ||
-    timeSeconds.length !== modes.length ||
+    timeSeconds.length !== values.length ||
     !Number.isFinite(lapTimeSeconds) ||
     lapTimeSeconds <= 0 ||
     !Number.isFinite(trackLengthM) ||
     trackLengthM < 1000 ||
     trackLengthM > 15000
   ) {
-    throw new Error("This lap does not contain enough compatible ERS telemetry.");
+    throw new Error(`This lap does not contain enough compatible ${valueName} telemetry.`);
   }
 
   const firstTime = timeSeconds[0]!;
   const duration = timeSeconds.at(-1)! - firstTime;
   if (Math.abs(duration - lapTimeSeconds) > Math.max(0.25, lapTimeSeconds * 0.005)) {
-    throw new Error("The ERS samples do not cover the selected lap.");
+    throw new Error(`The ${valueName} samples do not cover the selected lap.`);
   }
 
   const cumulativeDistance = [0];
@@ -107,12 +127,10 @@ export function ersSegmentsFromTelemetry({
       !Number.isFinite(speed) ||
       speed < 0 ||
       speed > 420 ||
-      !Number.isInteger(modes[i]) ||
-      modes[i]! < 0 ||
-      modes[i]! > 3 ||
+      !isValidValue(values[i]!) ||
       (i > 0 && time < timeSeconds[i - 1]!)
     ) {
-      throw new Error("The selected lap has invalid speed, timing, or ERS mode samples.");
+      throw new Error(`The selected lap has invalid speed, timing, or ${valueName} samples.`);
     }
     if (i > 0) {
       const elapsed = time - timeSeconds[i - 1]!;
@@ -131,8 +149,7 @@ export function ersSegmentsFromTelemetry({
     throw new Error("The selected telemetry distance does not match this track.");
   }
 
-  const bins = 600;
-  const sampledModes = new Array<number>(bins);
+  const sampledValues = new Array<number>(bins);
   let sample = 0;
   for (let bin = 0; bin < bins; bin++) {
     const targetDistance = ((bin + 0.5) / bins) * integratedDistance;
@@ -142,35 +159,102 @@ export function ersSegmentsFromTelemetry({
     ) {
       sample++;
     }
-    sampledModes[bin] = modes[sample]!;
+    sampledValues[bin] = values[sample]!;
   }
 
-  const runs: { mode: number; first: number; afterLast: number }[] = [];
+  const runs: { value: number; first: number; afterLast: number }[] = [];
   for (let bin = 0; bin < bins; bin++) {
     const previous = runs[runs.length - 1];
-    if (previous?.mode === sampledModes[bin]) previous.afterLast = bin + 1;
-    else runs.push({ mode: sampledModes[bin]!, first: bin, afterLast: bin + 1 });
+    if (previous?.value === sampledValues[bin]) previous.afterLast = bin + 1;
+    else runs.push({ value: sampledValues[bin]!, first: bin, afterLast: bin + 1 });
   }
 
-  if (runs.length === 1) return [{ mode: runs[0]!.mode, start: 0, end: 1 }];
+  if (runs.length === 1) return [{ value: runs[0]!.value, start: 0, end: 1 }];
 
   const first = runs[0]!;
   const last = runs[runs.length - 1]!;
-  if (first.mode === last.mode) {
+  if (first.value === last.value) {
     return [
-      ...runs.slice(1, -1).map(({ mode, first: from, afterLast }) => ({
-        mode,
+      ...runs.slice(1, -1).map(({ value, first: from, afterLast }) => ({
+        value,
         start: from / bins,
         end: afterLast / bins,
       })),
-      { mode: first.mode, start: last.first / bins, end: first.afterLast / bins },
+      { value: first.value, start: last.first / bins, end: first.afterLast / bins },
     ];
   }
-  return runs.map(({ mode, first: from, afterLast }) => ({
-    mode,
+  return runs.map(({ value, first: from, afterLast }) => ({
+    value,
     start: from / bins,
     end: afterLast / bins,
   }));
+}
+
+/** Map sampled ERS mode codes to lap progress using integrated speed, not GPS coordinates. */
+export function ersSegmentsFromTelemetry({
+  timeSeconds,
+  speedsKmph,
+  modes,
+  lapTimeSeconds,
+  trackLengthM,
+}: {
+  timeSeconds: number[];
+  speedsKmph: number[];
+  modes: number[];
+  lapTimeSeconds: number;
+  trackLengthM: number;
+}): ErsModeSegment[] {
+  return telemetryValueSegmentsFromTelemetry({
+    timeSeconds,
+    speedsKmph,
+    values: modes,
+    lapTimeSeconds,
+    trackLengthM,
+    valueName: "ERS",
+    isValidValue: (value) => Number.isInteger(value) && value >= 0 && value <= 3,
+  }).map(({ value: mode, start, end }) => ({ mode, start, end }));
+}
+
+export function throttleLiftSegmentsFromTelemetry({
+  timeSeconds,
+  speedsKmph,
+  throttlePercent,
+  lapTimeSeconds,
+  trackLengthM,
+}: {
+  timeSeconds: number[];
+  speedsKmph: number[];
+  throttlePercent: number[];
+  lapTimeSeconds: number;
+  trackLengthM: number;
+}): ErsThrottleSegment[] {
+  if (throttlePercent.some((throttle) => !Number.isFinite(throttle) || throttle < 0 || throttle > 100)) {
+    throw new Error("The selected lap has invalid throttle samples.");
+  }
+
+  return telemetryValueSegmentsFromTelemetry({
+    timeSeconds,
+    speedsKmph,
+    values: throttlePercent.map((throttle) => Math.min(99, Math.round(throttle / 5) * 5)),
+    lapTimeSeconds,
+    trackLengthM,
+    valueName: "throttle",
+    isValidValue: (value) => Number.isInteger(value) && value >= 0 && value <= 99,
+    bins: 240,
+  })
+    .map(({ value: throttlePercent, start, end }) => ({ throttlePercent, start, end }));
+}
+
+export function throttleGradientColor(throttlePercent: number): string {
+  const value = Math.max(0, Math.min(99, throttlePercent));
+  const [start, end, progress] =
+    value <= 50
+      ? [[0, 229, 255], [255, 230, 0], value / 50] as const
+      : [[255, 230, 0], [255, 23, 68], (value - 50) / 49] as const;
+  const channels = start.map((channel, index) =>
+    Math.round(channel + (end[index]! - channel) * progress),
+  );
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** Snap a tapped point onto the closed line; returns its lap progress and distance (map-width units). */
