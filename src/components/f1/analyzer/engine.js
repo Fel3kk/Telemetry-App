@@ -613,6 +613,8 @@ const trackToFlag = {
   yas_marina: "🇦🇪",
   abu: "🇦🇪",
   "abu dhabi": "🇦🇪",
+  sepang: "🇲🇾",
+  malaysia: "🇲🇾",
 };
 const trackToCountryCode = {
   melbourne: "AUS",
@@ -679,7 +681,7 @@ const TRACK_RACE_LAPS = {
   madring: 57, madrid: 57, baku: 51, singapore: 61, texas: 56, austin: 56,
   mexico: 71, mexico_city: 71, interlagos: 71, brazil: 71, sao_paulo: 71,
   las_vegas: 50, vegas: 50, losail: 57, qatar: 57, abu_dhabi: 58,
-  yas_marina: 58, abu: 58, imola: 63, portimao: 66,
+  yas_marina: 58, abu: 58, imola: 63, portimao: 66, sepang: 56,
 };
 function getTrackRaceLength(trackName) {
   const key = normalizeTrackName(trackName);
@@ -743,7 +745,7 @@ const F1_2026_CALENDAR = [
   "abu_dhabi",
 ];
 
-// 26 tracks available for personal notes (F1 game roster incl. legacy tracks)
+// Tracks available for personal notes (F1 game roster incl. legacy tracks)
 const NOTES_TRACKS = [
   { key: "melbourne", label: "Melbourne", flag: "🇦🇺" },
   { key: "shanghai", label: "Shanghai", flag: "🇨🇳" },
@@ -764,6 +766,7 @@ const NOTES_TRACKS = [
   { key: "zandvoort_reverse", label: "Zandvoort (Reverse)", flag: "🇳🇱" },
   { key: "zandvoort", label: "Zandvoort", flag: "🇳🇱" },
   { key: "monza", label: "Monza", flag: "🇮🇹" },
+  { key: "sepang", label: "Malaysia (Sepang)", flag: "🇲🇾" },
   { key: "madring", label: "Madring", flag: "🇪🇸" },
   { key: "baku", label: "Baku", flag: "🇦🇿" },
   { key: "singapore", label: "Singapore", flag: "🇸🇬" },
@@ -1120,6 +1123,12 @@ async function handleDownloadQualiTemplate() {
 // Global track normalization for linking sessions
 function normalizeTrackName(name) {
   const n = (name || "").toLowerCase().trim().replace(/[\s-]/g, "_");
+  if (
+    n === "malaysia" ||
+    n === "malaysia_(sepang)" ||
+    n === "malaysia_sepang" ||
+    n === "sepang_international_circuit"
+  ) return "sepang";
   if (n === "canada" || n === "canadian_grand_prix") return "montreal";
   if (n === "spain" || n === "spanish_grand_prix" || n === "barcelona") return "catalunya";
   if (n === "madrid" || n === "madring") return "madring";
@@ -5183,7 +5192,7 @@ function renderTable() {
 }
 
 function getFlagHtml(session, roundNum) {
-  const trackKey = (session.track_name || "").toLowerCase();
+  const trackKey = normalizeTrackName(session.track_name || "");
   const flag = trackToFlag[trackKey] || `RD${roundNum}`;
   if (trackToFlag[trackKey]) {
     return `<span class="flag-icon" title="${session.track_name}">${flag}</span>`;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchDashboardSessions } from "./f1-shell";
+import { fetchDashboardSessions, trackCountryCode, trackFlag, trackSlug } from "./f1-shell";
 
 describe("dashboard session index", () => {
   afterEach(() => {
@@ -50,5 +50,14 @@ describe("dashboard session index", () => {
       starting_position: 5,
       finishing_position: 2,
     });
+  });
+
+  it("normalizes Sepang aliases and resolves Malaysia's flag and country code", () => {
+    expect(trackSlug("Sepang")).toBe("sepang");
+    expect(trackSlug("Malaysia")).toBe("sepang");
+    expect(trackSlug("Malaysia (Sepang)")).toBe("sepang");
+    expect(trackSlug("Sepang International Circuit")).toBe("sepang");
+    expect(trackFlag("Malaysia (Sepang)")).toBe("🇲🇾");
+    expect(trackCountryCode("Malaysia (Sepang)")).toBe("MAS");
   });
 });
